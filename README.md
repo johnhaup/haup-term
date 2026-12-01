@@ -90,6 +90,7 @@ term-refresh         # installs tools and configures your shell
 | `verify-ui` | Builds and looks at a UI change on a dedicated simulator, emulator or browser |
 | `init-repo` | Writes a short CLAUDE.md for a repo that has none |
 | `handoff` | Writes a short prompt a fresh session can pick the work up from and opens it in a new WezTerm tab via `claude-continue` |
+| `plan-harness` | Turns a ticket into a harness (plan, per-task specs, context) a fresh session can execute, graded against the code by a fresh agent before handoff |
 | `gcp-android-signin` | Walks you through the Google Cloud setup for Android Google sign-in and Drive sync, one step at a time, using the script of the same name |
 
 Rules: `git.md`, `wrong-tab.md` and `board.md` always load; `react-native.md` and `expo.md` load only when Claude works on matching files.
