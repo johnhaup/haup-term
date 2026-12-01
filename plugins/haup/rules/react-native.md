@@ -45,6 +45,15 @@ Order within every component:
 
 - **Never use React Native `Animated` or `PanResponder`.** Always use `react-native-reanimated` and `react-native-gesture-handler`.
 
+### Motion state lives on the UI thread
+
+- **Anything that moves with a scroll, a gesture or another animation is a shared value, never React state.** Derive it with `useDerivedValue` / `useAnimatedStyle` from the one value that drives it (the scroll offset, the gesture's translation), so every part moves in the same frame.
+- **No round trip through React for motion.** Not allowed: scroll handler → `scheduleOnRN`/`runOnJS` → `setState` → `useEffect` → `scrollTo` or `withTiming`. A second scroll view that follows the first is driven by Reanimated's `scrollTo` on an animated ref from a worklet.
+- **React state only for what changes the content** (text, which rows exist), set when the motion comes to rest, not on every value it passes.
+- **`useEffect` does not start or sequence animations.** A prop that changes a position is written to a shared value in the handler that changed it. No `setTimeout` to wait for an animation, a layout or a scroll to land: use the animation's callback, `useAnimatedReaction`, or measured layout in shared values.
+- **A programmatic scroll goes to a measured offset**, not `scrollToIndex` with retries. Keep row positions in a shared value from `onLayout`.
+- **A ref that mirrors a shared value, or a timer that repeats a scroll until it sticks, means the design is wrong.** Stop and rework it; do not add another flag.
+
 ### Scroll-driven transforms
 
 - **Keep transformed elements inside the ScrollView.** Moving an element outside the scroll view to "simplify" transforms breaks normal scroll participation (the element won't scroll away).
