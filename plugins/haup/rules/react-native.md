@@ -56,7 +56,8 @@ Order within every component:
 
 ### Scroll-driven transforms
 
-- **Keep transformed elements inside the ScrollView.** Moving an element outside the scroll view to "simplify" transforms breaks normal scroll participation (the element won't scroll away).
+- **Keep transformed elements inside the ScrollView** when they scroll away with the content. Moving such an element outside the scroll view to "simplify" transforms breaks normal scroll participation (the element won't scroll away).
+- **A header that stays on screen is not scroll content.** Render it as a sibling over the list and give the list top padding for it; its collapse is driven by the scroll offset. Never put it inside the content and translate it against the scroll to hold it still.
 - **Only transform the element that needs the effect.** Wrap a single `Animated.View` around the target (e.g. just the image), not its parent container. Transforming a parent scales/moves all its children (text, buttons, etc.).
 - **Check for `overflow: hidden` on ancestors.** Scale and translate transforms render outside the element's bounds. Any ancestor with `overflow: hidden` will clip the result. Remove or adjust it when the transform intentionally exceeds bounds (e.g. overscroll zoom).
 
