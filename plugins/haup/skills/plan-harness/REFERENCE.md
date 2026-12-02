@@ -6,8 +6,9 @@ The quality bar the harness is written to and graded against, and the grader pro
 
 - [ ] Self-contained: assumes nothing from the planning session.
 - [ ] Says what the reader is: the orchestrator, which starts one worker agent per task and does not implement tasks itself.
-- [ ] Opens with mandatory reads, as absolute paths: the repo's rules files, then `plan.md`, then every file in `specs/` and `context/`.
-- [ ] States the checkout the work happens in (the worktree, when there is one), the ticket and the branch name, in the repo's own branch convention.
+- [ ] Opens with mandatory reads: the repo's rules files, then `plan.md`, then every file in `specs/` and `context/`. Harness files and rules files kept outside the repo are absolute paths; rules files in the repo are relative to its root.
+- [ ] Says the work happens in the directory the orchestrator was started in and that every repo path in the harness is relative to that checkout's root. Names no checkout by absolute path.
+- [ ] States the ticket and the branch name, in the repo's own branch convention.
 - [ ] Tells the orchestrator to follow the task table in `plan.md`: respect `Depends on`, start each worker with the task's model (the Agent tool's `model` parameter), give it the task's spec and the rules files, and update `Status`.
 - [ ] Lists deferred sub-issues and the ticket each belongs to.
 - [ ] Holds no per-task implementation detail.
@@ -22,7 +23,7 @@ The quality bar the harness is written to and graded against, and the grader pro
 
 ## Specs
 
-- [ ] Every file to change is named by its exact path, verified to exist. Every new file has its path and the existing file it is modelled on.
+- [ ] Every file to change is named by its exact path relative to the repo root, verified to exist. Every new file has its path and the existing file it is modelled on.
 - [ ] The change is stated exactly. A small change is shown as a code block with enough surrounding code to place it.
 - [ ] Places in a file are located by quoting the code there, never by line number. Line numbers go stale after the first edit.
 - [ ] Tests: the test file, the number of cases to add or change, and the input and expected output of each.
@@ -43,7 +44,7 @@ The quality bar the harness is written to and graded against, and the grader pro
 
 ## Grader prompt
 
-Fill every `<...>` with an absolute path before starting the agent.
+Fill every `<...>` with an absolute path before starting the agent. Repo files resolve against this session's checkout.
 
 ```
 You are a senior engineer grading an agent harness for zero-rework handoff. A fresh

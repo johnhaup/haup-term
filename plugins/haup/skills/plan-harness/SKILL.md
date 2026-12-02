@@ -21,6 +21,8 @@ Fetch with whatever this repo's tickets live in: the Jira or Linear MCP tools, o
 
 Get the summary, description and acceptance criteria, every sub-issue (fetch each one in full), and any linked document. Do not go on with a partial ticket.
 
+Then look for a harness this ticket already has: `ai/harnesses/<TICKET>-*` in the repo's Claude project directory (see Phase 3). Another session or worktree may have written it. If one exists, show the user its path and the task statuses in its `plan.md`, and ask: resume it (skip to Phase 4, or straight to the hand over), replace it, or stop. Never overwrite one without asking.
+
 ## Phase 1 — Research
 
 Start Explore agents in parallel, before asking the user anything:
@@ -52,10 +54,12 @@ The user can end the grill at any time. Write nothing until the answers are in.
 **Where.** Outside the repo, in its Claude project directory:
 
 ```
-~/.claude/projects/<repo path with every / and . replaced by ->/ai/harnesses/<TICKET>-<slug>/
+~/.claude/projects/<repo path with every character that is not a letter or digit replaced by ->/ai/harnesses/<TICKET>-<slug>/
 ```
 
-The repo path is the main checkout, the first path `git worktree list` prints, even when this session runs in a worktree. Every worktree of a repo then shares one profile and one set of harnesses.
+The repo path is the main checkout, the first path `git worktree list` prints, even when this session runs in a worktree. Every worktree of a repo then shares one profile and one set of harnesses. Outside a git repo it is the directory this session runs in. Confirm the folder by listing `~/.claude/projects/` instead of trusting the name you built; create it if no session has run in the main checkout yet.
+
+**Paths.** Harness files name each other by absolute path. Repo files are named relative to the repo root, never by absolute path, so the harness runs in whichever checkout the orchestrator is started in, not only the one it was planned in.
 
 **Simple or complex.** Complex if any of these holds: more than 5 tasks, tasks that depend on each other, an architectural decision to record, or a migration.
 
@@ -94,7 +98,7 @@ Status is `pending`, `in_progress`, `done` or `blocked`. Above the table: phases
 
 Each round:
 
-1. List every repo file the harness names, as absolute paths.
+1. List every repo file the harness names, as absolute paths in this session's checkout.
 2. Fill the grader prompt in [REFERENCE.md](REFERENCE.md) and start a **fresh** agent with it. It gets no context from this session or from earlier rounds.
 3. Show the user the grader's full output.
 4. Fix every 🔴 and 🟠 finding. Apply 🟡 by judgment; ask the user when the fix is a product decision.
@@ -109,4 +113,4 @@ Print the harness path and the command that starts the orchestrator:
 claude-continue --model sonnet <harness>/init.md <checkout path>
 ```
 
-The checkout path is where the work happens: the directory this session runs in, which is the worktree when there is one, not the main checkout. Do not run it. The user reads the harness first. Without `claude-continue`, tell them to open a session in the repo and paste `init.md`.
+The checkout path is where the work happens: by default the directory this session runs in, which is the worktree when there is one, not the main checkout. Any other checkout of the repo works too. Do not run it. The user reads the harness first. Without `claude-continue`, tell them to open a session in the repo and paste `init.md`.
