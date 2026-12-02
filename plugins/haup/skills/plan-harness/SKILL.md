@@ -55,6 +55,8 @@ The user can end the grill at any time. Write nothing until the answers are in.
 ~/.claude/projects/<repo path with every / and . replaced by ->/ai/harnesses/<TICKET>-<slug>/
 ```
 
+The repo path is the main checkout, the first path `git worktree list` prints, even when this session runs in a worktree. Every worktree of a repo then shares one profile and one set of harnesses.
+
 **Simple or complex.** Complex if any of these holds: more than 5 tasks, tasks that depend on each other, an architectural decision to record, or a migration.
 
 ```
@@ -104,7 +106,7 @@ Stop when a round returns no 🔴 and no 🟠, or after round 3. A round that pr
 Print the harness path and the command that starts the orchestrator:
 
 ```
-claude-continue --model sonnet <harness>/init.md <repo path>
+claude-continue --model sonnet <harness>/init.md <checkout path>
 ```
 
-Do not run it. The user reads the harness first. Without `claude-continue`, tell them to open a session in the repo and paste `init.md`.
+The checkout path is where the work happens: the directory this session runs in, which is the worktree when there is one, not the main checkout. Do not run it. The user reads the harness first. Without `claude-continue`, tell them to open a session in the repo and paste `init.md`.

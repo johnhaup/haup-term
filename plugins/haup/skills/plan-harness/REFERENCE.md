@@ -7,7 +7,7 @@ The quality bar the harness is written to and graded against, and the grader pro
 - [ ] Self-contained: assumes nothing from the planning session.
 - [ ] Says what the reader is: the orchestrator, which starts one worker agent per task and does not implement tasks itself.
 - [ ] Opens with mandatory reads, as absolute paths: the repo's rules files, then `plan.md`, then every file in `specs/` and `context/`.
-- [ ] States the repo path, the ticket and the branch name, in the repo's own branch convention.
+- [ ] States the checkout the work happens in (the worktree, when there is one), the ticket and the branch name, in the repo's own branch convention.
 - [ ] Tells the orchestrator to follow the task table in `plan.md`: respect `Depends on`, start each worker with the task's model (the Agent tool's `model` parameter), give it the task's spec and the rules files, and update `Status`.
 - [ ] Lists deferred sub-issues and the ticket each belongs to.
 - [ ] Holds no per-task implementation detail.
