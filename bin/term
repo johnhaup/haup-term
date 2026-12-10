@@ -143,6 +143,22 @@ show_gh_enhance() {
   key "?" "Help"
 }
 
+show_gh_stack() {
+  header "gh stack — stacked pull requests"
+  cmd "gh stack init" "Start a stack on a new first branch"
+  cmd "gh stack add <branch>" "Add a branch on top of the stack"
+  cmd "gh stack view" "Show the stack and its PRs"
+  cmd "gh stack up / down" "Move one branch away from / toward trunk"
+  cmd "gh stack top / bottom" "Jump to either end of the stack"
+  cmd "gh stack checkout <pr>" "Check out a stack by PR, number or branch"
+  cmd "gh stack submit" "Push every branch and open or update the PRs"
+  cmd "gh stack sync" "Fetch, rebase, push and sync PR state"
+  cmd "gh stack rebase" "Pull and rebase the whole stack in order"
+  cmd "gh stack modify" "Reorder, fold or drop branches"
+  cmd "gh stack merge" "Merge one or more stacked PRs"
+  cmd "gh stack unstack" "Stop tracking the stack, here and on GitHub"
+}
+
 show_htop() {
   header "htop — interactive process viewer"
   cmd "htop" "Open process viewer"
@@ -222,14 +238,15 @@ show_summary() {
     "gh:GitHub CLI for PRs, issues, repos, and workflows"
     "gh-dash:GitHub dashboard TUI (gh extension)"
     "gh-enhance:GitHub Actions monitor (gh extension)"
+    "gh-stack:Stacked pull requests (gh extension)"
     "wezterm:GPU-accelerated terminal (Dracula theme, colored tabs)"
     "agent-deck:Session manager for Claude Code (ad claude starts one)"
   )
   for entry in "${tools[@]}"; do
     local name="${entry%%:*}"
     local desc="${entry#*:}"
-    if [[ "$name" == "gh-dash" || "$name" == "gh-enhance" ]]; then
-      local ext_slug="dlvhdr/${name}"
+    if [[ "$name" == gh-* ]]; then
+      local ext_slug="/${name}"
       if gh extension list 2>/dev/null | grep -q "$ext_slug"; then
         printf "  ${GREEN}%-12s${NC} ${GREEN}%-10s${NC}  %s\n" "$name" "installed" "$desc"
       else
@@ -259,6 +276,7 @@ show_all() {
   show_gh
   show_gh_dash
   show_gh_enhance
+  show_gh_stack
   show_bat
   show_fd
   show_eza
@@ -281,6 +299,7 @@ case "${1:-}" in
   gh)     show_gh ;;
   gh-dash|dash) show_gh_dash ;;
   gh-enhance|enhance) show_gh_enhance ;;
+  gh-stack|stack) show_gh_stack ;;
   posting) show_posting ;;
   htop)    show_htop ;;
   wezterm|wez) show_wezterm ;;
@@ -288,7 +307,7 @@ case "${1:-}" in
   "")      show_all ;;
   *)
     echo -e "${YELLOW}Unknown tool: $1${NC}"
-    echo "Available: summary, fzf, zoxide, yazi, lazygit, gh, gh-dash, gh-enhance, bat, fd, eza, posting, htop, wezterm, agent-deck"
+    echo "Available: summary, fzf, zoxide, yazi, lazygit, gh, gh-dash, gh-enhance, gh-stack, bat, fd, eza, posting, htop, wezterm, agent-deck"
     exit 1
     ;;
 esac

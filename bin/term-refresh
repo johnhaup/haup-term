@@ -197,7 +197,7 @@ fi
 echo ""
 
 # ============================================================
-# GitHub CLI + gh-dash + gh-enhance
+# GitHub CLI + gh-dash + gh-enhance + gh-stack
 # ============================================================
 
 info "Installing GitHub CLI..."
@@ -216,6 +216,13 @@ if command -v gh &>/dev/null; then
   else
     info "  Installing gh-enhance extension..."
     gh extension install dlvhdr/gh-enhance
+  fi
+
+  if gh extension list 2>/dev/null | grep -q "github/gh-stack"; then
+    ok "  ✓ gh-stack already installed"
+  else
+    info "  Installing gh-stack extension..."
+    gh extension install github/gh-stack
   fi
 fi
 

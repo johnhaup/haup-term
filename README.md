@@ -57,6 +57,7 @@ term-refresh         # installs tools and configures your shell
 | [gh](https://cli.github.com) | GitHub CLI for PRs, issues, repos, and workflows |
 | [gh-dash](https://github.com/dlvhdr/gh-dash) | GitHub dashboard TUI (`gh` extension) |
 | [gh-enhance](https://github.com/dlvhdr/gh-enhance) | GitHub Actions monitor (`gh` extension) |
+| [gh-stack](https://github.com/github/gh-stack) | Stacked pull requests (`gh` extension) |
 | [Agent Deck](https://github.com/asheshgoplani/agent-deck) | Terminal session manager for Claude Code and other coding agents; sessions survive closing the terminal and can be listed and attached from other machines |
 | [posting](https://github.com/darrenburns/posting) | Keyboard-driven TUI API client |
 | [starship](https://starship.rs) | Cross-shell prompt |
