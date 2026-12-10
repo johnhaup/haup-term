@@ -224,6 +224,14 @@ if command -v gh &>/dev/null; then
     info "  Installing gh-stack extension..."
     gh extension install github/gh-stack
   fi
+
+  # GitHub's own skill for the extension: teaches Claude the flags that keep gh stack from prompting.
+  if [ -f "$HOME/.claude/skills/gh-stack/SKILL.md" ]; then
+    ok "  ✓ gh-stack skill already installed"
+  else
+    info "  Installing gh-stack skill for Claude Code..."
+    gh skill install github/gh-stack gh-stack --agent claude-code --scope user </dev/null
+  fi
 fi
 
 echo ""
