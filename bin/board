@@ -14,6 +14,7 @@
 #                                                             next step; max 25 lines), which every new session in the repo reads
 #   board add                                                 prompts for a new thread (also `a` in the view)
 #   board resolve|reopen <thread>                             mark done, or bring back
+#   board clear                                               empty the board: every open thread is marked done, as it is (also `C` in the view)
 #   board sweep                                               ask GitHub where every linked PR and issue stands; a thread where all
 #                                                             are merged or closed is listed as probably done (`board top` runs this itself)
 #   board keep <thread>                                       not done after all: back to unresolved until another of them closes
@@ -127,7 +128,7 @@ cmd_set() {
       | (if $hasnote == "1" then .note = $note | .note_at = $now else . end)
       | (if $blocked != "" then .blocked = $blocked elif $doing != "" then .blocked = "" else . end)
       | .links = (.links + $links | unique_by(.ref))
-      | (if $done == "1" then .status = "done" | .done_at = $now | .open = [] | del(.pinned) | .blocked = "" else (if .status == "done" then .status = "open" | .done_at = null else . end) end)
+      | (if $done == "1" then .status = "done" | .done_at = $now | .open = [] | del(.pinned) | .blocked = "" else (if .status == "done" then .status = "open" | .done_at = null | del(.cleared) else . end) end)
       | (if $session != "" then .sessions = (.sessions + [$session] | unique) | .last_session = $session else . end)
     ' --arg repo "$repo" --arg cwd "$cwd" --arg branch "$(branch_of "$cwd")" --arg title "$title" --arg doing "$doing" \
       --argjson opens "$openjson" --argjson closes "$closejson" --arg clearopen "$clearopen" --arg blocked "$blocked" --argjson links "$linkjson" --arg done "${done:-}" --arg hasnote "$hasnote" --arg note "$note" --arg session "${CLAUDE_CODE_SESSION_ID:-}" \
@@ -150,7 +151,14 @@ cmd_add() {  # walk through the fields and create the thread in the current dire
 }
 
 cmd_resolve() { [[ -n "${1:-}" && -f "$(thread_file "$1")" ]] || { echo "board: no thread $1" >&2; return 1; }; update "$1" '.status = "done" | .done_at = $now | .open = [] | del(.pinned) | .blocked = ""'; echo "board: $1 resolved"; }
-cmd_reopen()  { [[ -n "${1:-}" && -f "$(thread_file "$1")" ]] || { echo "board: no thread $1" >&2; return 1; }; update "$1" '.status = "open" | .done_at = null'; echo "board: $1 reopened"; }
+cmd_reopen()  { [[ -n "${1:-}" && -f "$(thread_file "$1")" ]] || { echo "board: no thread $1" >&2; return 1; }; update "$1" '.status = "open" | .done_at = null | del(.cleared)'; echo "board: $1 reopened"; }
+# Start over: every open thread is marked done in one go. Unlike resolve, a cleared thread keeps its open items and its place
+# in time, so `board reopen` brings it back as it was, and it skips "Done today", so the board is empty afterwards.
+cmd_clear() {
+  local id n=0
+  while read -r id; do amend "$id" '.status = "done" | .done_at = $now | .cleared = true | .working = false' && n=$((n+1)); done < <(all_threads | jq -r '.[] | select(.status != "done") | .id')
+  echo "board: $n threads cleared (\`board reopen <thread>\` brings one back)"
+}
 cmd_keep()    { [[ -n "${1:-}" && -f "$(thread_file "$1")" ]] || { echo "board: no thread $1" >&2; return 1; }; update "$1" '.kept_at = $now'; echo "board: $1 kept open"; }
 # Ask GitHub where each linked PR and issue of an open thread stands and record it on the link. Merged is final and never asked
 # again. Nothing is closed here: a thread whose GitHub links are all merged or closed only moves to "probably done" (see
@@ -256,7 +264,7 @@ bucket_filter='
 US=$'\x1f'
 rows() {  # one line per thread, fields separated by $US: bucket id title repo doing open_count blocked links urls updated items
   all_threads | jq -r --arg now "$(now)" --arg gh "$GH_LINK" "$bucket_filter"'
-    map(select(.status != "done" or ((($now | fromdateiso8601) - ((.done_at // .updated) | fromdateiso8601)) < 86400)))
+    map(select(.status != "done" or ((.cleared // false | not) and (($now | fromdateiso8601) - ((.done_at // .updated) | fromdateiso8601)) < 86400)))
     | sort_by(.updated) | reverse
     | .[] | [bucket($now), .id, .title, (.repo | split("/") | last), (.doing // ""), (.open | length), (.blocked // ""), (.links | map(.ref) | join(" ")), (.links | map(if .url == "" then "-" else .url end) | join(" ")), .updated, (.open | join("\u001e"))] | join("\u001f")'
 }
@@ -355,7 +363,7 @@ cmd_top() {
     (( n == 0 )) && frame+="${D}Nothing on the board. Sessions add threads with \`board set\`.${R}"$'\n'
     (( sel >= n && n > 0 )) && sel=$((n-1))
     local nlinks=${counts[$sel]:-0}; (( lsel >= nlinks )) && lsel=$((nlinks-1))
-    local foot="↑↓ thread  e expand  Tab item/link  i add item  x tick item  Enter open/resume  o open all  a add  r resolve  u keep  q quit  $(date +%H:%M)"
+    local foot="↑↓ thread  e expand  Tab item/link  i add item  x tick item  Enter open/resume  o open all  a add  r resolve  u keep  C clear all  q quit  $(date +%H:%M)"
     # A board longer than the pane shows a window of it that follows the selected thread (and the row above it, often its section title)
     local room=$(( lines - (${#foot} + cols - 1) / cols - 1 ))
     if (( fl > room && room > 0 )); then
@@ -380,6 +388,8 @@ cmd_top() {
       o) [[ -n "${ids[$sel]:-}" ]] && cmd_open "${ids[$sel]}" ;;
       r) [[ -n "${ids[$sel]:-}" ]] && cmd_resolve "${ids[$sel]}" >/dev/null ;;
       u) [[ -n "${ids[$sel]:-}" ]] && cmd_keep "${ids[$sel]}" >/dev/null ;;
+      C) local sure=""; tput cnorm; read -r -e -p "Clear the whole board, every open thread? [y/N] " sure </dev/tty; tput civis 2>/dev/null
+         [[ "$sure" == [yY] ]] && { cmd_clear >/dev/null; sel=0; lsel=-1; } ;;
       x) [[ -n "$selitem" ]] && amend "${ids[$sel]}" '.open -= [$it] | (if .pinned then .pinned -= [$it] else . end)' --arg it "$selitem" ;;
       i) if [[ -n "${ids[$sel]:-}" ]]; then
            local item=""; tput cnorm; read -r -e -p "New open item for ${ids[$sel]}: " item </dev/tty; tput civis 2>/dev/null
@@ -398,6 +408,7 @@ case "${1:-}" in
   add) cmd_add ;;
   resolve) cmd_resolve "${2:-}" ;;
   reopen) cmd_reopen "${2:-}" ;;
+  clear) cmd_clear ;;
   keep) cmd_keep "${2:-}" ;;
   sweep) cmd_sweep ;;
   list|ls) cmd_list ;;
@@ -408,5 +419,5 @@ case "${1:-}" in
   ticket) shift; cmd_ticket "$@" ;;
   hook) cmd_hook ;;
   install) cmd_install "${2:-}" ;;
-  *) sed -n '2,27p' "$0"; exit 2 ;;
+  *) sed -n '2,28p' "$0"; exit 2 ;;
 esac
