@@ -297,7 +297,7 @@ cmd_resume() {
 
 # ---- live view -------------------------------------------------------------------------------------------------------
 cmd_top() {
-  local sel=0 lsel=-1 key ids=() urls=() counts=() icounts=() frame selitem swept=-900
+  local sel=0 lsel=-1 key ids=() urls=() counts=() icounts=() frame selitem swept=-900 top=0
   local expanded=" "   # " id id " of threads whose open items and links are shown (macOS bash has no associative arrays)
   is_open() { [[ "$expanded" == *" $1 "* ]]; }
   show() { is_open "$1" || expanded+="$1 "; }
@@ -310,7 +310,9 @@ cmd_top() {
     (( SECONDS - swept >= 900 )) && { swept=$SECONDS; cmd_sweep >/dev/null 2>&1 </dev/null & }   # PR states, every 15 minutes, behind the view
     ids=(); urls=(); counts=(); icounts=(); frame=""; selitem=""
     local data; data=$(rows)
-    local cols; cols=$(stty size </dev/tty 2>/dev/null | awk '{print $2}'); [[ "$cols" =~ ^[0-9]+$ && "$cols" -gt 0 ]] || cols=$(tput cols 2>/dev/null || echo 120)
+    local cols lines; read -r lines cols < <(stty size </dev/tty 2>/dev/null)
+    [[ "${cols:-}" =~ ^[0-9]+$ && "$cols" -gt 0 ]] || cols=$(tput cols 2>/dev/null || echo 120); [[ "${lines:-}" =~ ^[0-9]+$ && "$lines" -gt 0 ]] || lines=$(tput lines 2>/dev/null || echo 40)
+    local fl=0 selfrom=0 selto=0   # lines in the frame so far, and the ones the selected thread takes, so the window can follow it
     local tw; tw=$(awk -F"$US" -v max=$((cols / 2)) 'length($3)>m{m=length($3)} END{print (m<20?20:(m>max?max:m))}' <<<"$data")   # title column: as wide as the longest title, up to half the pane
     local n=0
     for b in waiting flight probably open done; do
@@ -318,42 +320,50 @@ cmd_top() {
       case $b in waiting) title="WAITING ON YOU"; color=$Y ;; flight) title="IN FLIGHT"; color=$G ;; probably) title="PROBABLY DONE (every linked PR and issue merged or closed: r resolves, u keeps)"; color=$'\033[34m' ;; open) title="UNRESOLVED"; color=$C ;; done) title="DONE TODAY"; color=$M ;; esac
       local section; section=$(awk -F"$US" -v b="$b" '$1==b' <<<"$data")
       [[ -n "$section" ]] || continue
-      frame+="${B}${color}${title}${R}"$'\n'
+      frame+="${B}${color}${title}${R}"$'\n'; fl=$((fl+1))
       while IFS="$US" read -r _ id t repo doing openc blocked links lurls updated items; do
         [[ -n "$id" ]] || continue
         ids+=("$id"); urls+=("$lurls")
-        local mark="  "; (( n == sel )) && mark="▶ "
+        local mark="  "; (( n == sel )) && { mark="▶ "; selfrom=$fl; }
         local line; line=$(printf "%s%-${tw}.${tw}s %-14.14s %-4s %s" "$mark" "$t" "$repo" "$(age "$updated")" "$doing")
         local nl=0; [[ -n "$links" ]] && nl=$(wc -w <<<"$links" | tr -d ' ')
         local extra="" plain=""; (( nl > 0 )) && ! is_open "$id" && { extra+="  ${D}${nl} link$([[ $nl != 1 ]] && echo s)${R}"; plain+="  ${nl} links"; }; (( openc > 0 )) && { extra+="  ${D}${openc} open${R}"; plain+="  ${openc} open"; }; [[ -n "$blocked" ]] && { extra+="  ${Y}blocked: ${blocked}${R}"; plain+="  blocked: ${blocked}"; }
         line=${line:0:$((cols-1-${#plain}))}   # clip before any colour codes go in, so the highlight never eats into the text
-        frame+="${line}${extra}"$'\n'
+        frame+="${line}${extra}"$'\n'; fl=$((fl+1))
         local i=0 ni it; local -a arr=(); [[ -n "$items" ]] && IFS=$'\x1e' read -r -a arr <<<"$items"
         for it in "${arr[@]+"${arr[@]}"}"; do  # open items, one per row; Tab walks them before the links, x ticks the highlighted one off
           if is_open "$id"; then
             local irow="    ☐ $it"; irow=${irow:0:$((cols-1))}
-            if (( n == sel && i == lsel )); then frame+="${INV}${irow}${R}"$'\n'; selitem=$it; else frame+="${irow}"$'\n'; fi
+            if (( n == sel && i == lsel )); then frame+="${INV}${irow}${R}"$'\n'; selitem=$it; else frame+="${irow}"$'\n'; fi; fl=$((fl+1))
           fi
           i=$((i+1))
         done
         ni=$i
-        local ref row="    ${D}↳${R}" used=5
+        local ref row="    ${D}↳${R}" used=5 rowlines=1
         for ref in $links; do  # tickets and PRs on their own row; Tab walks them and the highlighted one opens on Enter
-          if (( used + ${#ref} + 2 > cols - 1 )); then row+=$'\n'"      "; used=6; fi   # wrap by whole links, inset deeper than the ↳ line
+          if (( used + ${#ref} + 2 > cols - 1 )); then row+=$'\n'"      "; used=6; rowlines=$((rowlines+1)); fi   # wrap by whole links, inset deeper than the ↳ line
           if (( n == sel && i == lsel )); then row+="${INV} ${ref} ${R}"; else row+="${C} ${ref} ${R}"; fi   # same width either way, so nothing shifts
           used=$((used + ${#ref} + 2)); i=$((i+1))
         done
         counts+=("$i"); icounts+=("$ni")   # rows Tab can stop on, and how many of them are items
-        (( i > ni )) && is_open "$id" && frame+="$row"$'\n'
+        (( i > ni )) && is_open "$id" && { frame+="$row"$'\n'; fl=$((fl+rowlines)); }
+        (( n == sel )) && selto=$fl
         n=$((n+1))
       done <<<"$section"
-      frame+=$'\n'
+      frame+=$'\n'; fl=$((fl+1))
     done
     (( n == 0 )) && frame+="${D}Nothing on the board. Sessions add threads with \`board set\`.${R}"$'\n'
     (( sel >= n && n > 0 )) && sel=$((n-1))
     local nlinks=${counts[$sel]:-0}; (( lsel >= nlinks )) && lsel=$((nlinks-1))
-    frame+="${D}↑↓ thread  e expand  Tab item/link  i add item  x tick item  Enter open/resume  o open all  a add  r resolve  u keep  q quit  $(date +%H:%M)${R}"
-    printf '\033[H\033[2J%s\n' "$frame"
+    local foot="↑↓ thread  e expand  Tab item/link  i add item  x tick item  Enter open/resume  o open all  a add  r resolve  u keep  q quit  $(date +%H:%M)"
+    # A board longer than the pane shows a window of it that follows the selected thread (and the row above it, often its section title)
+    local room=$(( lines - (${#foot} + cols - 1) / cols - 1 ))
+    if (( fl > room && room > 0 )); then
+      (( selfrom - 1 < top )) && top=$((selfrom - 1)); (( selto > top + room )) && top=$((selto - room))
+      (( top > fl - room )) && top=$((fl - room)); (( top < 0 )) && top=0
+      frame=$(sed -n "$((top + 1)),$((top + room))p" <<<"$frame")$'\n'
+    else top=0; fi
+    printf '\033[H\033[2J%s%s\n' "$frame" "${D}${foot}${R}"
     IFS= read -rsn1 -t 3 key || continue
     if [[ "$key" == $'\x1b' ]]; then  # arrows arrive as ESC [ A/B, Shift+Tab as ESC [ Z
       local seq; IFS= read -rsn2 -t 0.05 seq || seq=""
