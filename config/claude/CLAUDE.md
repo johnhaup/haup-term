@@ -15,3 +15,9 @@
 - If a task or feature is implemented fresh, but has numerous bugs or does not work at all, before band-aiding it, take the time to reassess the ask and the implementation to validate the initial plan was not flawed.
 
 Language-specific standards live in `~/.claude/rules/` and load only for matching files.
+
+## Talking to me
+
+- Keep answers short. For a ticket or a problem: what is wrong, what the fix is, what you need from me. A few lines.
+- Do not hand over everything you found. Leave out findings, caveats and reasoning unless they change what I should
+  decide; say in one line that there is more if there is.
