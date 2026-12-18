@@ -4,15 +4,22 @@
 # A *thread* is a piece of work with open items. Sessions create and update threads; closing a session
 # changes nothing. A thread leaves the board when you resolve it or a session reports it done.
 #
-#   board set [--thread <id>] [--title <t>] [--doing <one line>] [--open <item>]... [--blocked <why>]
-#             [--link <url|TICKET-123|#pr>]... [--note <file|->] [--done]
+#   board set [--thread <id>] [--title <t>] [--doing <one line>] [--open <item>]... [--close <item>]... [--clear-open]
+#             [--blocked <why>] [--link <url|TICKET-123|pr number>]... [--note <file|->] [--done]
 #                                                             update a thread (default thread: the repo you are in).
+#                                                             --open replaces the list of open items, --close ticks one off
+#                                                             (its text or a part of it), --clear-open empties the list;
+#                                                             an item John added in the view stays until it is ticked off.
 #                                                             --note replaces the thread's living note (decisions, ruled out,
 #                                                             next step; max 25 lines), which every new session in the repo reads
 #   board add                                                 prompts for a new thread (also `a` in the view)
 #   board resolve|reopen <thread>                             mark done, or bring back
+#   board sweep                                               ask GitHub where every linked PR and issue stands; a thread where all
+#                                                             are merged or closed is listed as probably done (`board top` runs this itself)
+#   board keep <thread>                                       not done after all: back to unresolved until another of them closes
 #   board list                                                every open thread, one per line
-#   board top                                                 live view (q quits, r resolves, o opens links, Enter resumes)
+#   board top                                                 live view (q quits, r resolves, u keeps, e shows a thread's open items and
+#                                                             links, i adds an item, x ticks one off, o opens links, Enter resumes)
 #   board open <thread>                                       open the thread's links in the browser
 #   board resume <thread>                                     resume the thread's last Claude session in its directory
 #   board context                                             open threads for the current repo (SessionStart hook output)
@@ -30,7 +37,10 @@ mkdir -p "$THREADS" "$SESSIONS"
 [[ -f "$CONF" ]] || echo '{"tickets":{}}' >"$CONF"
 now() { date -u +%Y-%m-%dT%H:%M:%SZ; }
 slug() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9]+/-/g; s/^-+|-+$//g' | cut -c1-48; }
-repo_of() { git -C "${1:-.}" rev-parse --show-toplevel 2>/dev/null || pwd -P; }
+repo_of() {  # the main checkout, also from inside one of its worktrees, so every worktree shares the repo's threads
+  local common; common=$(git -C "${1:-.}" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)
+  if [[ "$common" == */.git ]]; then (cd "${common%/.git}" && pwd -P); else git -C "${1:-.}" rev-parse --show-toplevel 2>/dev/null || pwd -P; fi
+}
 branch_of() { git -C "${1:-.}" rev-parse --abbrev-ref HEAD 2>/dev/null || true; }
 thread_file() { printf '%s/%s.json' "$THREADS" "$1"; }
 
@@ -42,8 +52,17 @@ update() {
     | jq --arg now "$(now)" --arg id "$id" "$@" '.created //= $now | .updated = $now | '"$filter" >"$tmp" && mv "$tmp" "$f" || { rm -f "$tmp"; return 1; }
 }
 
-# Links are {kind, ref, url}. A bare key like PROJ-123 or my-app-12 opens through config.tickets[PREFIX]; "#12" is a PR in the repo.
-# A lowercase key is a ticket only when its prefix is configured (so utf-8 stays text).
+# The same for an edit that is not a session's work on the thread (a sweep, John ticking an item off in the view): the thread
+# keeps its place in the list and its file time, which is how a session finds the thread it touched last.
+amend() {
+  local id=$1 filter=$2; shift 2
+  local f tmp; f=$(thread_file "$id"); [[ -f "$f" ]] || return 1; tmp=$(mktemp "$THREADS/.tmp.XXXXXX") || return 1
+  jq --arg now "$(now)" "$@" "$filter" "$f" >"$tmp" && touch -r "$f" "$tmp" && mv "$tmp" "$f" || { rm -f "$tmp"; return 1; }
+}
+
+# Links are {kind, ref, url}. A bare key like PROJ-123 or my-app-12 opens through config.tickets[PREFIX]; "12" or "#12" is a PR in the repo.
+# A lowercase key is a ticket only when its prefix is configured (so utf-8 stays text). A number of seven digits or more is a
+# CI run or page id, not a PR, and stays text.
 link_json() {
   local ref=$1 repo=${2:-}
   if [[ "$ref" =~ ^https?:// ]]; then
@@ -56,7 +75,7 @@ link_json() {
     local base; base=$(jq -r --arg p "$p" '.tickets[$p] // ""' "$CONF")
     local u=""; [[ -n "$base" ]] && { [[ "$base" == *'{n}'* ]] && u=${base//\{n\}/$n} || u=$base$ref; }
     jq -n --arg r "$ref" --arg u "$u" '{kind:"ticket", ref:$r, url:$u}'
-  elif [[ "$ref" =~ ^#?([0-9]+)$ ]] && [[ -n "$repo" ]]; then
+  elif [[ "$ref" =~ ^#?([0-9]{1,6})$ ]] && [[ -n "$repo" ]]; then
     local origin; origin=$(git -C "$repo" remote get-url origin 2>/dev/null | sed -E 's#^git@github.com:#https://github.com/#; s#\.git$##')
     jq -n --arg r "#${BASH_REMATCH[1]}" --arg u "${origin:+$origin/pull/${BASH_REMATCH[1]}}" '{kind:"pr", ref:$r, url:$u}'
   else
@@ -65,14 +84,21 @@ link_json() {
 }
 
 cmd_set() {
-  local repo cwd id="" title="" doing="" blocked="" done="" note="" hasnote="" ; local -a opens=() links=()
-  cwd=$(pwd -P); repo=$(repo_of "$cwd")
+  local repo cwd id="" title="" doing="" blocked="" done="" note="" hasnote="" clearopen="" ; local -a opens=() closes=() links=()
+  cwd=$(pwd -P)
+  # Called from outside any checkout (a scratchpad, a notes folder), the work belongs where the session runs, not there
+  if ! git -C "$cwd" rev-parse --git-dir >/dev/null 2>&1 && [[ -f "$SESSIONS/${CLAUDE_CODE_SESSION_ID:-}.json" ]]; then
+    local scwd; scwd=$(jq -r '.cwd // empty' "$SESSIONS/$CLAUDE_CODE_SESSION_ID.json"); [[ -d "$scwd" ]] && cwd=$scwd
+  fi
+  repo=$(repo_of "$cwd")
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --thread) id=$(slug "$2"); shift 2 ;;
       --title) title=$2; shift 2 ;;
       --doing) doing=$2; shift 2 ;;
       --open) opens+=("$2"); shift 2 ;;
+      --close) closes+=("$2"); shift 2 ;;
+      --clear-open) clearopen=1; shift ;;
       --blocked) blocked=$2; shift 2 ;;
       --link) links+=("$2"); shift 2 ;;
       --done) done=1; shift ;;
@@ -84,19 +110,27 @@ cmd_set() {
   if [[ -n "$hasnote" ]] && (( $(printf '%s\n' "$note" | wc -l) > 25 )); then echo "board set: a note is at most 25 lines; keep what a fresh session needs" >&2; return 2; fi
   local linkjson='[]'; for l in "${links[@]+"${links[@]}"}"; do linkjson=$(jq -c --argjson n "$(link_json "$l" "$repo")" '. + [$n]' <<<"$linkjson"); done
   local openjson; openjson=$(printf '%s\n' "${opens[@]+"${opens[@]}"}" | jq -R . | jq -s 'map(select(length>0))')
+  local closejson; closejson=$(printf '%s\n' "${closes[@]+"${closes[@]}"}" | jq -R . | jq -s 'map(select(length>0))')
+  # The repo is set once: a later call from a worktree or another folder must not move the thread out of sight of its repo.
   update "$id" '
-      .repo = $repo | .cwd = $cwd | .branch = $branch
+      .repo //= $repo | .cwd = $cwd | .branch = $branch
       | (if $title != "" then .title = $title else . end)
       | .title //= $id
       | (if $doing != "" then .doing = $doing else . end)
-      | (if ($opens|length) > 0 then .open = $opens else . end)
+      | (.pinned // []) as $mine   # items John added in the view: only ticking them off removes them
+      | (if ($opens|length) > 0 then .open = $opens + ($mine - $opens) elif $clearopen == "1" then .open = $mine else . end)
+      | reduce $closes[] as $c (.;
+          ((.open | map(select(. == $c))) as $exact | if ($exact|length) > 0 then $exact else .open | map(select(ascii_downcase | contains($c | ascii_downcase))) end) as $hit
+          | if ($hit|length) == 0 then error("no open item matches \"\($c)\". Open: \(.open | join("; "))")
+            elif ($hit|length) > 1 and $hit[0] != $c then error("\"\($c)\" matches several open items: \($hit | join("; "))")
+            else .open -= $hit | (if .pinned then .pinned -= $hit else . end) end)
       | (if $hasnote == "1" then .note = $note | .note_at = $now else . end)
       | (if $blocked != "" then .blocked = $blocked elif $doing != "" then .blocked = "" else . end)
       | .links = (.links + $links | unique_by(.ref))
-      | (if $done == "1" then .status = "done" | .done_at = $now | .open = [] | .blocked = "" else (if .status == "done" then .status = "open" | .done_at = null else . end) end)
+      | (if $done == "1" then .status = "done" | .done_at = $now | .open = [] | del(.pinned) | .blocked = "" else (if .status == "done" then .status = "open" | .done_at = null else . end) end)
       | (if $session != "" then .sessions = (.sessions + [$session] | unique) | .last_session = $session else . end)
     ' --arg repo "$repo" --arg cwd "$cwd" --arg branch "$(branch_of "$cwd")" --arg title "$title" --arg doing "$doing" \
-      --argjson opens "$openjson" --arg blocked "$blocked" --argjson links "$linkjson" --arg done "${done:-}" --arg hasnote "$hasnote" --arg note "$note" --arg session "${CLAUDE_CODE_SESSION_ID:-}" \
+      --argjson opens "$openjson" --argjson closes "$closejson" --arg clearopen "$clearopen" --arg blocked "$blocked" --argjson links "$linkjson" --arg done "${done:-}" --arg hasnote "$hasnote" --arg note "$note" --arg session "${CLAUDE_CODE_SESSION_ID:-}" \
     && echo "board: $id updated"
 }
 
@@ -115,8 +149,26 @@ cmd_add() {  # walk through the fields and create the thread in the current dire
   cmd_set "${args[@]}"
 }
 
-cmd_resolve() { [[ -n "${1:-}" && -f "$(thread_file "$1")" ]] || { echo "board: no thread $1" >&2; return 1; }; update "$1" '.status = "done" | .done_at = $now | .open = [] | .blocked = ""'; echo "board: $1 resolved"; }
+cmd_resolve() { [[ -n "${1:-}" && -f "$(thread_file "$1")" ]] || { echo "board: no thread $1" >&2; return 1; }; update "$1" '.status = "done" | .done_at = $now | .open = [] | del(.pinned) | .blocked = ""'; echo "board: $1 resolved"; }
 cmd_reopen()  { [[ -n "${1:-}" && -f "$(thread_file "$1")" ]] || { echo "board: no thread $1" >&2; return 1; }; update "$1" '.status = "open" | .done_at = null'; echo "board: $1 reopened"; }
+cmd_keep()    { [[ -n "${1:-}" && -f "$(thread_file "$1")" ]] || { echo "board: no thread $1" >&2; return 1; }; update "$1" '.kept_at = $now'; echo "board: $1 kept open"; }
+# Ask GitHub where each linked PR and issue of an open thread stands and record it on the link. Merged is final and never asked
+# again. Nothing is closed here: a thread whose GitHub links are all merged or closed only moves to "probably done" (see
+# bucket_filter). A bare number that was an issue all along is checked too: the issues endpoint answers for both.
+GH_LINK='^https?://(?<host>[^/]*github[^/]*)/(?<repo>[^/]+/[^/]+)/(pull|issues)/(?<n>[0-9]+)'
+cmd_sweep() {
+  command -v gh >/dev/null || { echo "board sweep: needs the gh CLI" >&2; return 1; }
+  local id url host repo num out n=0
+  while IFS="$US" read -r id url host repo num; do
+    if out=$(gh api --hostname "$host" "repos/$repo/issues/$num" -q '[(if .pull_request.merged_at then "MERGED" else .state | ascii_upcase end), .closed_at // ""] | join(" ")' 2>&1 </dev/null); then :
+    elif [[ "$out" == *"HTTP 404"* ]]; then out="MISSING "   # not a PR or issue (a run id, a number from another repo): it does not count either way
+    else continue; fi
+    amend "$id" '.links |= map(if .url == $url then .state = $state | .closed_at = $at else . end)' --arg url "$url" --arg state "${out%% *}" --arg at "${out#* }"
+    n=$((n+1))
+  done < <(all_threads | jq -r --arg gh "$GH_LINK" '.[] | select(.status != "done") | .id as $id | .links[] | select(.state != "MERGED") | .url as $url | ($url | capture($gh)?) | [$id, $url, .host, .repo, .n] | join("\u001f")')
+  echo "board: $n links checked. Probably done (every linked PR and GitHub issue merged or closed; \`board resolve\` or \`board keep\`):"
+  cmd_list | awk '$1 == "probably"'
+}
 cmd_ticket()  { [[ $# -eq 2 ]] || { echo "usage: board ticket <PREFIX> <base url>" >&2; return 2; }; local tmp; tmp=$(mktemp); jq --arg p "$1" --arg u "$2" '.tickets[$p] = $u' "$CONF" >"$tmp" && mv "$tmp" "$CONF"; echo "board: $1-* opens at $2"; }
 
 # ---- hooks -----------------------------------------------------------------------------------------------------------
@@ -193,25 +245,27 @@ age() {  # seconds since ISO timestamp -> "3m", "2h", "4d"
   local s=$(( $(date +%s) - then ))
   if (( s < 3600 )); then echo "$((s/60))m"; elif (( s < 86400 )); then echo "$((s/3600))h"; else echo "$((s/86400))d"; fi
 }
-# bucket: waiting | flight | open | done. "working" older than 30 min is not in flight any more, the session died or was closed.
+# bucket: waiting | flight | probably | open | done. "working" older than 30 min is not in flight any more, the session died or was closed.
+# probably: `board sweep` found every linked PR and GitHub issue merged or closed, and the last of them closed after John last kept the thread.
 bucket_filter='
-  def bucket($now): if .status == "done" then "done"
+  def bucket($now): . as $t | if .status == "done" then "done"
     elif .status == "waiting" then "waiting"
     elif (.working // false) and (($now | fromdateiso8601) - (.updated | fromdateiso8601)) < 1800 then "flight"
+    elif ([.links[] | select(.url | test($gh)) | select(.state != "MISSING")] | length > 0 and all(.[]; .state == "MERGED" or .state == "CLOSED") and (map(.closed_at) | max) > ($t.kept_at // "")) then "probably"
     else "open" end;'
 US=$'\x1f'
-rows() {  # one line per thread, fields separated by $US: bucket id title repo doing open_count blocked links urls updated
-  all_threads | jq -r --arg now "$(now)" "$bucket_filter"'
+rows() {  # one line per thread, fields separated by $US: bucket id title repo doing open_count blocked links urls updated items
+  all_threads | jq -r --arg now "$(now)" --arg gh "$GH_LINK" "$bucket_filter"'
     map(select(.status != "done" or ((($now | fromdateiso8601) - ((.done_at // .updated) | fromdateiso8601)) < 86400)))
     | sort_by(.updated) | reverse
-    | .[] | [bucket($now), .id, .title, (.repo | split("/") | last), (.doing // ""), (.open | length), (.blocked // ""), (.links | map(.ref) | join(" ")), (.links | map(if .url == "" then "-" else .url end) | join(" ")), .updated] | join("\u001f")'
+    | .[] | [bucket($now), .id, .title, (.repo | split("/") | last), (.doing // ""), (.open | length), (.blocked // ""), (.links | map(.ref) | join(" ")), (.links | map(if .url == "" then "-" else .url end) | join(" ")), .updated, (.open | join("\u001e"))] | join("\u001f")'
 }
 cmd_list() { rows | awk -F"$US" '{printf "%-8s %-28s %-18s %s", $1, $2, $4, $5; if ($6>0) printf "  [%s open]", $6; if ($7!="") printf "  blocked: %s", $7; if ($8!="") printf "  %s", $8; print ""}'; }
 cmd_context() {
   local repo=${1:-$(repo_of)}
   all_threads | jq -r --arg repo "$repo" '
     map(select(.repo == $repo and .status != "done")) | if length == 0 then empty else
-    "Open threads on the board for this repo (update with `board set`, close with `board set --done`):",
+    "Open threads on the board for this repo (update with `board set`, tick one open item off with `--close <item>`, close with `board set --done`):",
     (.[] | "- \(.id): \(.title). \(.doing // "")" + (if (.open|length)>0 then " Open: " + (.open|join("; ")) else "" end) + (if (.blocked//"")!="" then " Blocked: " + .blocked else "" end) + (if (.links|length)>0 then " Links: " + (.links|map(.ref)|join(", ")) else "" end)
        + (if (.note//"") != "" then "\n  Note (\(.note_at // .updated)):\n" + (.note | split("\n") | map("    " + .) | join("\n")) else "" end)) end'
 }
@@ -243,8 +297,8 @@ cmd_resume() {
 
 # ---- live view -------------------------------------------------------------------------------------------------------
 cmd_top() {
-  local sel=0 lsel=-1 key ids=() urls=() counts=() frame
-  local expanded=" "   # " id id " of threads whose links row is shown (macOS bash has no associative arrays)
+  local sel=0 lsel=-1 key ids=() urls=() counts=() icounts=() frame selitem swept=-900
+  local expanded=" "   # " id id " of threads whose open items and links are shown (macOS bash has no associative arrays)
   is_open() { [[ "$expanded" == *" $1 "* ]]; }
   show() { is_open "$1" || expanded+="$1 "; }
   hide() { expanded=${expanded/ $1 / }; }
@@ -253,18 +307,19 @@ cmd_top() {
   tput civis 2>/dev/null; trap 'tput cnorm 2>/dev/null; printf "\033[0m\033]0;\007\n"; exit 0' INT TERM EXIT
   printf '\033]0;board\007'   # terminal title, which WezTerm shows on the tab; cleared on exit
   while :; do
-    ids=(); urls=(); counts=(); frame=""
+    (( SECONDS - swept >= 900 )) && { swept=$SECONDS; cmd_sweep >/dev/null 2>&1 </dev/null & }   # PR states, every 15 minutes, behind the view
+    ids=(); urls=(); counts=(); icounts=(); frame=""; selitem=""
     local data; data=$(rows)
     local cols; cols=$(stty size </dev/tty 2>/dev/null | awk '{print $2}'); [[ "$cols" =~ ^[0-9]+$ && "$cols" -gt 0 ]] || cols=$(tput cols 2>/dev/null || echo 120)
     local tw; tw=$(awk -F"$US" -v max=$((cols / 2)) 'length($3)>m{m=length($3)} END{print (m<20?20:(m>max?max:m))}' <<<"$data")   # title column: as wide as the longest title, up to half the pane
     local n=0
-    for b in waiting flight open done; do
+    for b in waiting flight probably open done; do
       local title color
-      case $b in waiting) title="WAITING ON YOU"; color=$Y ;; flight) title="IN FLIGHT"; color=$G ;; open) title="UNRESOLVED"; color=$C ;; done) title="DONE TODAY"; color=$M ;; esac
+      case $b in waiting) title="WAITING ON YOU"; color=$Y ;; flight) title="IN FLIGHT"; color=$G ;; probably) title="PROBABLY DONE (every linked PR and issue merged or closed: r resolves, u keeps)"; color=$'\033[34m' ;; open) title="UNRESOLVED"; color=$C ;; done) title="DONE TODAY"; color=$M ;; esac
       local section; section=$(awk -F"$US" -v b="$b" '$1==b' <<<"$data")
       [[ -n "$section" ]] || continue
       frame+="${B}${color}${title}${R}"$'\n'
-      while IFS="$US" read -r _ id t repo doing openc blocked links lurls updated; do
+      while IFS="$US" read -r _ id t repo doing openc blocked links lurls updated items; do
         [[ -n "$id" ]] || continue
         ids+=("$id"); urls+=("$lurls")
         local mark="  "; (( n == sel )) && mark="▶ "
@@ -273,14 +328,23 @@ cmd_top() {
         local extra="" plain=""; (( nl > 0 )) && ! is_open "$id" && { extra+="  ${D}${nl} link$([[ $nl != 1 ]] && echo s)${R}"; plain+="  ${nl} links"; }; (( openc > 0 )) && { extra+="  ${D}${openc} open${R}"; plain+="  ${openc} open"; }; [[ -n "$blocked" ]] && { extra+="  ${Y}blocked: ${blocked}${R}"; plain+="  blocked: ${blocked}"; }
         line=${line:0:$((cols-1-${#plain}))}   # clip before any colour codes go in, so the highlight never eats into the text
         frame+="${line}${extra}"$'\n'
-        local i=0 ref row="    ${D}↳${R}" used=5
+        local i=0 ni it; local -a arr=(); [[ -n "$items" ]] && IFS=$'\x1e' read -r -a arr <<<"$items"
+        for it in "${arr[@]+"${arr[@]}"}"; do  # open items, one per row; Tab walks them before the links, x ticks the highlighted one off
+          if is_open "$id"; then
+            local irow="    ☐ $it"; irow=${irow:0:$((cols-1))}
+            if (( n == sel && i == lsel )); then frame+="${INV}${irow}${R}"$'\n'; selitem=$it; else frame+="${irow}"$'\n'; fi
+          fi
+          i=$((i+1))
+        done
+        ni=$i
+        local ref row="    ${D}↳${R}" used=5
         for ref in $links; do  # tickets and PRs on their own row; Tab walks them and the highlighted one opens on Enter
           if (( used + ${#ref} + 2 > cols - 1 )); then row+=$'\n'"      "; used=6; fi   # wrap by whole links, inset deeper than the ↳ line
           if (( n == sel && i == lsel )); then row+="${INV} ${ref} ${R}"; else row+="${C} ${ref} ${R}"; fi   # same width either way, so nothing shifts
           used=$((used + ${#ref} + 2)); i=$((i+1))
         done
-        counts+=("$i")
-        (( i > 0 )) && is_open "$id" && frame+="$row"$'\n'
+        counts+=("$i"); icounts+=("$ni")   # rows Tab can stop on, and how many of them are items
+        (( i > ni )) && is_open "$id" && frame+="$row"$'\n'
         n=$((n+1))
       done <<<"$section"
       frame+=$'\n'
@@ -288,7 +352,7 @@ cmd_top() {
     (( n == 0 )) && frame+="${D}Nothing on the board. Sessions add threads with \`board set\`.${R}"$'\n'
     (( sel >= n && n > 0 )) && sel=$((n-1))
     local nlinks=${counts[$sel]:-0}; (( lsel >= nlinks )) && lsel=$((nlinks-1))
-    frame+="${D}↑↓ thread  e links  Tab link  Enter open/resume  o open all  a add  r resolve  q quit  $(date +%H:%M)${R}"
+    frame+="${D}↑↓ thread  e expand  Tab item/link  i add item  x tick item  Enter open/resume  o open all  a add  r resolve  u keep  q quit  $(date +%H:%M)${R}"
     printf '\033[H\033[2J%s\n' "$frame"
     IFS= read -rsn1 -t 3 key || continue
     if [[ "$key" == $'\x1b' ]]; then  # arrows arrive as ESC [ A/B, Shift+Tab as ESC [ Z
@@ -305,10 +369,16 @@ cmd_top() {
       B) if (( lsel >= 0 )); then lsel=$((lsel-1)); elif (( sel > 0 )); then sel=$((sel-1)); lsel=$(( ${counts[$sel]:-0} - 1 )); (( lsel >= 0 )) && show "${ids[$sel]}"; fi ;;
       o) [[ -n "${ids[$sel]:-}" ]] && cmd_open "${ids[$sel]}" ;;
       r) [[ -n "${ids[$sel]:-}" ]] && cmd_resolve "${ids[$sel]}" >/dev/null ;;
+      u) [[ -n "${ids[$sel]:-}" ]] && cmd_keep "${ids[$sel]}" >/dev/null ;;
+      x) [[ -n "$selitem" ]] && amend "${ids[$sel]}" '.open -= [$it] | (if .pinned then .pinned -= [$it] else . end)' --arg it "$selitem" ;;
+      i) if [[ -n "${ids[$sel]:-}" ]]; then
+           local item=""; tput cnorm; read -r -e -p "New open item for ${ids[$sel]}: " item </dev/tty; tput civis 2>/dev/null
+           [[ -n "$item" ]] && amend "${ids[$sel]}" '(if .open | index($it) then . else .open += [$it] end) | .pinned = ((.pinned // []) + [$it] | unique)' --arg it "$item" && show "${ids[$sel]}"
+         fi ;;
       "")
-        if (( lsel >= 0 )); then
-          local u; u=$(cut -d' ' -f$((lsel+1)) <<<"${urls[$sel]}"); [[ "$u" != "-" && -n "$u" ]] && "$opener" "$u"
-        elif [[ -n "${ids[$sel]:-}" ]]; then tput cnorm; trap - EXIT; printf '\033[0m\n'; cmd_resume "${ids[$sel]}"; fi ;;
+        if (( lsel >= ${icounts[$sel]:-0} && lsel >= 0 )); then
+          local u; u=$(cut -d' ' -f$((lsel-${icounts[$sel]:-0}+1)) <<<"${urls[$sel]}"); [[ "$u" != "-" && -n "$u" ]] && "$opener" "$u"
+        elif (( lsel < 0 )) && [[ -n "${ids[$sel]:-}" ]]; then tput cnorm; trap - EXIT; printf '\033[0m\n'; cmd_resume "${ids[$sel]}"; fi ;;
     esac
   done
 }
@@ -318,6 +388,8 @@ case "${1:-}" in
   add) cmd_add ;;
   resolve) cmd_resolve "${2:-}" ;;
   reopen) cmd_reopen "${2:-}" ;;
+  keep) cmd_keep "${2:-}" ;;
+  sweep) cmd_sweep ;;
   list|ls) cmd_list ;;
   top|"") cmd_top ;;
   open) cmd_open "${2:-}" ;;
@@ -326,5 +398,5 @@ case "${1:-}" in
   ticket) shift; cmd_ticket "$@" ;;
   hook) cmd_hook ;;
   install) cmd_install "${2:-}" ;;
-  *) sed -n '2,20p' "$0"; exit 2 ;;
+  *) sed -n '2,27p' "$0"; exit 2 ;;
 esac
