@@ -18,6 +18,7 @@
 
 - Read the repository's instructions in `AGENTS.md` and `CLAUDE.md` when present. Follow the app's handoff and verification requirements. In an app with a shared brain, consult its principles and the app's relevant decisions.
 - The shared standards live in `~/Projects/haup-term/agents/rules/`. Read the rules there before coding unless the job already supplied them. Apply file patterns to matching files. The current job defines which actions are allowed. A read-only task stays read-only.
+- Shared skills are listed by `~/Projects/haup-term/bin/agent-rules skills`. If your client has no skill discovery, use that list. Read the matching `SKILL.md` and its relevant supporting files on demand. Also check repo-specific skills in `.agents/skills/` and `.claude/skills/`. Skills never expand a job's permissions. In automated jobs, follow the assigned device, approval and release instructions and skip interactive workflows.
 - In interactive sessions only, read `~/Projects/haup-term/agents/interactive/*.md` and, when working under ~/Projects, the local `~/Projects/CLAUDE.md` if present. Automated runner jobs use their job instructions instead. Never apply an interactive push-to-main rule to a runner job.
 
 ## Talking to me

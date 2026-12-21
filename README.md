@@ -36,7 +36,7 @@ term-refresh         # installs tools and configures your shell
 | `ad claude ["title"]` | Starts a Claude Code session in the current directory inside Agent Deck and attaches to it. The quoted string becomes the session title. Any other arguments go straight to `agent-deck` (`ad` alone opens the TUI). |
 | `board` | One view of every piece of work Claude sessions have open on this machine. `board` alone is the live view; `board set` is what sessions call. See **The board** below. |
 | `claude-handoff [dir]` | Installs the Claude Code handoff kit into a project: `docs/AGENT_CONTEXT.md` (loaded every session), an archive for pruned entries, and a Stop hook that blocks ending a turn that changed code without updating the doc. Idempotent. |
-| `claude-continue [--model <m>] [--effort <e>] <handoff.md> [dir]` | Opens a WezTerm tab in `dir`, names it after the handoff file, and starts Claude Code with the handoff as its first prompt, clearing the calling session's `CLAUDE*` variables so the new session saves its transcript. Used by the `handoff` skill. |
+| `agent-continue <provider> [--model <id>] <handoff.md> [dir]` | Opens the handoff in a new WezTerm tab with the chosen client. The `claude-continue` shortcut still accepts Claude model and effort flags. |
 | `gcp-android-signin [app-dir] [--testing <email>] [--print]` | Prints the Google Cloud console steps that let an Android app sign in with Google and use Drive (`drive.appdata` by default), filled in with the app's name, package, debug and upload SHA-1s, support email and privacy policy, read from `app.json`, `android/`, `credentials.json` and `ship.config.json`. In a terminal it pages one step at a time. Used by the `gcp-android-signin` skill. |
 
 ## What `term-refresh` installs
@@ -57,7 +57,7 @@ term-refresh         # installs tools and configures your shell
 | [gh](https://cli.github.com) | GitHub CLI for PRs, issues, repos, and workflows |
 | [gh-dash](https://github.com/dlvhdr/gh-dash) | GitHub dashboard TUI (`gh` extension) |
 | [gh-enhance](https://github.com/dlvhdr/gh-enhance) | GitHub Actions monitor (`gh` extension) |
-| [gh-stack](https://github.com/github/gh-stack) | Stacked pull requests (`gh` extension); `term-refresh` also installs its Claude Code skill into `~/.claude/skills/gh-stack` (`gh skill update` refreshes it) |
+| [gh-stack](https://github.com/github/gh-stack) | Stacked pull requests. GitHub installs its skill under Claude and Codex links to the same files. |
 | [Agent Deck](https://github.com/asheshgoplani/agent-deck) | Terminal session manager for Claude Code and other coding agents; sessions survive closing the terminal and can be listed and attached from other machines |
 | [posting](https://github.com/darrenburns/posting) | Keyboard-driven TUI API client |
 | [starship](https://starship.rs) | Cross-shell prompt |
@@ -92,31 +92,28 @@ Edit the files in [agents](agents) and push to main. [AGENTS.md](agents/AGENTS.m
 
 Codex reads `~/.codex/AGENTS.md` at session start. Claude reads its global file and links in `~/.claude/rules`. These paths point at the shared files. Provider-specific hooks and tools remain separate.
 
-## Claude Code
+## Shared skills
 
-`term-refresh` also installs the `haup` plugin from this repo's marketplace.
+Keep each workflow and its supporting scripts or references together in [agents/skills](agents/skills). Add a folder with a `SKILL.md` whose frontmatter includes a matching name and description. Run `bin/agent-rules install` to pick up new or removed folders. Existing links see edits immediately. Push to main for worker refresh before scheduled agent runs.
+
+Both clients read the same directories through `~/.agents/skills` for Codex and `~/.claude/skills` for Claude. Invoke `$done-check` in Codex or `/done-check` in Claude. Any other client can run `~/Projects/haup-term/bin/agent-rules skills` and read the matching file. No provider login is needed to list skills.
+
+Skills in `~/Projects/brain/skills` stay with the brain. The installer also exposes existing local Claude installs of `pipeline`, `gh-stack` and `screen-catalog` to Codex where available. Other local skills and synced collections are left alone. Repository-specific skills stay in their projects. The old cached `haup@haup-term` plugin is disabled by `term-refresh` to avoid duplicate instructions.
 
 | Skill | What it does |
 |---|---|
 | `done-check` | Runs the project's own type check, lint and tests and reports results before work is called done |
-| `verify-ui` | Builds and looks at a UI change on a dedicated simulator, emulator or browser |
-| `init-repo` | Writes a short CLAUDE.md for a repo that has none |
-| `handoff` | Writes a short prompt a fresh session can pick the work up from and opens it in a new WezTerm tab via `claude-continue` |
+| `verify-ui` | Checks the UI on the runner’s assigned device or an interactive simulator, emulator or browser |
+| `init-repo` | Sets up shared repository instructions for Codex and Claude |
+| `handoff` | Writes a short prompt a fresh session can pick the work up from and opens it in a new WezTerm tab via `agent-continue` |
 | `plan-harness` | Turns a ticket into a harness (plan, per-task specs, context) a fresh session can execute, graded against the code by a fresh agent before handoff |
 | `gcp-android-signin` | Walks you through the Google Cloud setup for Android Google sign-in and Drive sync, one step at a time, using the script of the same name |
 
-Rules: `git.md`, `wrong-tab.md` and `board.md` always load; `react-native.md` and `expo.md` load only when Claude works on matching files.
+## Claude Code hooks
 
 **The board:** `bin/board` keeps a list of *threads*, pieces of work with open items, across every Claude session on the machine. A thread outlives its session: closing a terminal changes nothing, and a thread leaves the board when you resolve it (`r` in the view, or `board resolve <thread>`) or a session reports it done (`board set --done`). The rule `board.md` tells every session to run `board set` when a turn changes state: a one-line "where it stands", open items, a blocker, and links to tickets and PRs. Hooks (wired by `term-refresh` through `board install`) add what sessions forget: on `Stop` the thread records the session's last message, whether it ended on a question for you, and any ticket keys or PR links in it; `AskUserQuestion` marks it waiting; a new prompt marks it working; `SessionStart` shows the session the repo's open threads so it continues one instead of starting another. A thread belongs to the repo it was started in: a worktree counts as its main checkout, and a later `board set` from another folder does not move it. `board` (or `board top`) is the live view, grouped into **Waiting on you**, **In flight** (a session worked on it in the last 30 minutes), **Probably done**, **Unresolved** and **Done today**. Work usually finishes after its session is gone, so `board sweep` asks GitHub (through `gh`) where each linked PR and GitHub issue stands, and a thread where all of them are merged or closed moves to **Probably done**; the view runs the sweep itself every 15 minutes. Nothing is closed for you: `r` resolves the thread, `u` (or `board keep <thread>`) says it still has work left and puts it back under Unresolved until another of its links closes. In the view, a thread's open items, tickets and PRs are folded into counts on its row; `e` shows them under it (and hides them again): one row per open item, then the links. `board clear` (or `C` in the view, which asks first) empties the board in one go: every open thread is marked done as it is, and `board reopen <thread>` brings one back with its open items. A board longer than the pane scrolls with the selected thread. A thread's open items work as a to-do list: `i` adds an item to the selected thread, and `x` ticks the highlighted one off. Sessions do the same with `board set --close <item>` (and `--clear-open`); a session's `--open` replaces its own list but never drops an item you added by hand. `Tab` walks from the thread through its items and links and on to the next thread (Shift+Tab back), `Enter` opens the highlighted link, `o` opens them all; `a` (or `board add`) walks through the fields for a thread you add by hand. With no link picked, `Enter` resumes the thread's last session in its directory, or, when that session is still open, switches to its WezTerm tab instead of opening it twice (hooks record each session's process and terminal under `~/.local/share/board/sessions/`; with no record, a Claude pane sitting in the thread's directory counts). Bare ticket keys open through `board ticket <PREFIX> <base url>`: the key is appended (`board ticket PROJ https://x.atlassian.net/browse/`), or `{n}` takes its number, for GitHub issues (`board ticket my-app 'https://github.com/me/my-app/issues/{n}'` makes `my-app-12` a link; a lowercase key is only a ticket when its prefix is configured); GitHub PR numbers resolve through the repo's `origin`. Threads are JSON files in `~/.local/share/board/threads/`; nothing leaves the machine.
 
 **Idle time in the status line:** `bin/claude-idle` adds `idle 12m` (time since Claude finished its last turn) to Claude Code's status line, in the color of the WezTerm tab the session is in. `term-refresh` wires it by running `claude-idle install`, which edits `~/.claude/settings.json` in place and leaves everything else in it alone: `claude-idle hook` as an async hook on `Stop`, `UserPromptSubmit` and `PreToolUse`, and `claude-idle statusline <your status line command>` as `statusLine.command` with `"refreshInterval": 5` (an interval you set yourself is kept). Re-running it changes nothing once wired. Claude Code does not re-run the status line when you send a prompt, so that timer is what clears the idle time (within 5 seconds) and keeps it counting; `claude-idle` reuses the wrapped command's last output while the payload is unchanged, so a tick stays cheap. With Agent Deck, its wrapper stays outermost (`agent-deck usage statusline-wrap -- claude-idle statusline agent-deck usage statusline-wrap`); `install` does that when Agent Deck's status line is already in place, so run `agent-deck hooks install` first.
-
-Without the rest of haup-term:
-
-```bash
-claude plugin marketplace add johnhaup/haup-term
-claude plugin install haup@haup-term
-```
 
 ## Supported Platforms
 

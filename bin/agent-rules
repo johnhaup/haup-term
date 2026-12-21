@@ -6,18 +6,20 @@ root=$(cd "$(dirname "$0")/.." && pwd -P)
 base=$root/agents
 rules=$HOME/.claude/rules
 
-# Only replace symlinks that point back to this checkout.
+# Only replace our own links.
 managed() {
   [[ -L "$1" ]] || return 1
   case "$(readlink "$1")" in
     "$base"/*|"$root/config/claude/CLAUDE.md"|"$root/plugins/haup/rules/"*) return 0 ;;
+    "$HOME/Projects/brain/skills/"*) return 0 ;;
+    "$HOME/.claude/skills/gh-stack"|"$HOME/.claude/skills/pipeline"|"$HOME/.claude/skills/screen-catalog") return 0 ;;
     *) return 1 ;;
   esac
 }
 
-link_rule() {
+link_source() {
   local src=$1 dst=$2
-  [[ -s "$src" ]] || { echo "Missing rule: $src" >&2; return 1; }
+  [[ -s "$src" || -s "$src/SKILL.md" ]] || { echo "Missing instructions: $src" >&2; return 1; }
   if managed "$dst"; then
     [[ "$(readlink "$dst")" != "$src" ]] || return 0
   elif [[ -e "$dst" || -L "$dst" ]]; then
@@ -27,19 +29,46 @@ link_rule() {
   ln -sfn "$src" "$dst"
 }
 
+# Other clients can read this list and load just the matching workflow.
+skill_files() {
+  local file
+  for file in "$base"/skills/*/SKILL.md "$HOME"/Projects/brain/skills/*/SKILL.md \
+      "$HOME"/.claude/skills/{gh-stack,pipeline,screen-catalog}/SKILL.md; do
+    if [[ -s "$file" ]]; then printf '%s\n' "$file"; fi
+  done
+}
+
+install_skills() {
+  local dir file src name dst
+  for dir in "$HOME/.agents/skills" "$HOME/.claude/skills"; do
+    mkdir -p "$dir"
+    while IFS= read -r file; do
+      src=${file%/SKILL.md}
+      name=${src##*/}
+      dst=$dir/$name
+      # Local add-ons already installed under Claude keep their original owners.
+      [[ "$src" != "$dst" ]] || continue
+      link_source "$src" "$dst"
+    done < <(skill_files)
+    for dst in "$dir"/*; do
+      if managed "$dst" && [[ ! -s "$dst/SKILL.md" ]]; then rm "$dst"; fi
+    done
+  done
+}
+
 install_links() {
   local f global=$HOME/.claude/CLAUDE.md
   mkdir -p "$rules" "$HOME/.codex"
-  link_rule "$base/AGENTS.md" "$HOME/.codex/AGENTS.md"
+  link_source "$base/AGENTS.md" "$HOME/.codex/AGENTS.md"
   # Linux has separate local service instructions. Claude reads both files.
   if managed "$global" || [[ ! -e "$global" && ! -L "$global" ]]; then
-    link_rule "$base/AGENTS.md" "$global"
+    link_source "$base/AGENTS.md" "$global"
     if managed "$rules/haup-global.md"; then rm "$rules/haup-global.md"; fi
   else
-    link_rule "$base/AGENTS.md" "$rules/haup-global.md"
+    link_source "$base/AGENTS.md" "$rules/haup-global.md"
   fi
   for f in "$base"/{rules,interactive}/*.md; do
-    link_rule "$f" "$rules/${f##*/}"
+    link_source "$f" "$rules/${f##*/}"
   done
   for f in "$rules"/*.md; do
     if managed "$f" && [[ ! -e "$f" ]]; then rm "$f"; fi
@@ -47,7 +76,8 @@ install_links() {
 }
 
 case "${1:-print}" in
-  install) install_links ;;
+  skills) skill_files ;;
+  install) install_links; install_skills ;;
   sync)
     cd "$root"
     if [[ "$(git branch --show-current)" != main || -n "$(git status --porcelain)" ]]; then
@@ -68,5 +98,5 @@ case "${1:-print}" in
       printf '\n\n'
     done
     ;;
-  *) echo 'Usage: agent-rules [print|runner|install|sync]' >&2; exit 2 ;;
+  *) echo 'Usage: agent-rules [print|runner|skills|install|sync]' >&2; exit 2 ;;
 esac

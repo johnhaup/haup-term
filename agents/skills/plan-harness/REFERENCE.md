@@ -9,7 +9,7 @@ The quality bar the harness is written to and graded against, and the grader pro
 - [ ] Opens with mandatory reads: the repo's rules files, then `plan.md`, then every file in `specs/` and `context/`. Harness files and rules files kept outside the repo are absolute paths; rules files in the repo are relative to its root.
 - [ ] Says the work happens in the directory the orchestrator was started in and that every repo path in the harness is relative to that checkout's root. Names no checkout by absolute path.
 - [ ] States the ticket and the branch name, in the repo's own branch convention.
-- [ ] Tells the orchestrator to follow the task table in `plan.md`: respect `Depends on`, start each worker with the task's model (the Agent tool's `model` parameter), give it the task's spec and the rules files, and update `Status`.
+- [ ] Tells the orchestrator to follow the task table in `plan.md`: respect `Depends on`, start each worker with the task's model when model selection is supported, give it the task's spec and the rules files, and update `Status`.
 - [ ] Lists deferred sub-issues and the ticket each belongs to.
 - [ ] Holds no per-task implementation detail.
 - [ ] Ends with one verification block: the repo's real lint, type check, test and format commands, written out. The type check line says zero errors in total, not zero new ones.
@@ -18,7 +18,7 @@ The quality bar the harness is written to and graded against, and the grader pro
 ## plan.md
 
 - [ ] Every task has a row with an ID, a spec, dependencies, a model and a status.
-- [ ] Every `opus` task has a stated reason that is a real judgment call, not a gap in its spec.
+- [ ] Every task using a non-default model has a stated reason that is a real judgment call, not a gap in its spec.
 - [ ] Parallel groups and check points are stated.
 
 ## Specs

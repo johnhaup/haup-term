@@ -7,9 +7,13 @@ description: Launch the app and look at a UI change working before reporting it 
 
 A UI change is not done until you have seen it on screen. Type checks prove it compiles, not that it looks or behaves right.
 
+## Runner jobs
+
+Use the job's device instructions. For an iOS engineer sharing the simulator, use the runner executable named in the prompt with `sim acquire` when ready to test. Follow its returned instructions and release promptly with `sim release`. For a preassigned device, use its exact ID. Never start your own simulator or Metro in a runner job unless the job specifically authorizes it. Skip the interactive setup below. A read-only plan does no device work.
+
 ## 1. Use the project's own tooling first
 
-Check `CLAUDE.md`, `AGENTS.md` and `.claude/skills/` for a QA skill or script (e.g. `device-qa`, `scripts/sim-run.sh`, `.maestro/`). If one exists, use it and stop reading here.
+Check `CLAUDE.md`, `AGENTS.md` and repo skills in `.agents/skills/` or `.claude/skills/` for a QA skill or script (e.g. `device-qa`, `scripts/sim-run.sh`, `.maestro/`). If one exists, use it and stop reading here.
 
 ## 2. Pick a device you own
 

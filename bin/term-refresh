@@ -225,11 +225,11 @@ if command -v gh &>/dev/null; then
     gh extension install github/gh-stack
   fi
 
-  # GitHub's own skill for the extension: teaches Claude the flags that keep gh stack from prompting.
+  # GitHub's own skill for the extension: teaches agents the flags that keep gh stack from prompting.
   if [ -f "$HOME/.claude/skills/gh-stack/SKILL.md" ]; then
     ok "  ✓ gh-stack skill already installed"
   else
-    info "  Installing gh-stack skill for Claude Code..."
+    info "  Installing shared gh-stack skill..."
     gh skill install github/gh-stack gh-stack --agent claude-code --scope user </dev/null
   fi
 fi
@@ -514,18 +514,9 @@ link_config "$CONFIG_DIR/wezterm.lua" "$HOME/.config/wezterm/wezterm.lua"
 "$SCRIPT_DIR/bin/agent-rules" install
 
 if command -v claude &>/dev/null; then
-  if claude plugin marketplace list 2>/dev/null | grep -q "haup-term"; then
-    claude plugin marketplace update haup-term >/dev/null 2>&1 || warn "  Could not update the haup-term marketplace"
-  else
-    claude plugin marketplace add "$SCRIPT_DIR" >/dev/null 2>&1 || warn "  Could not add the haup-term marketplace"
-  fi
-
-  if claude plugin list 2>/dev/null | grep -q "haup@haup-term"; then
-    ok "  ✓ Claude plugin haup installed"
-  elif claude plugin install "haup@haup-term" >/dev/null 2>&1; then
-    info "  Installed Claude plugin haup"
-  else
-    warn "  Could not install Claude plugin haup"
+  # Direct links supersede the old cached bundle. Leave other plugins alone.
+  if grep -q '"haup@haup-term"' <<< "$(claude plugin list --json 2>/dev/null)"; then
+    claude plugin disable haup@haup-term --scope user >/dev/null 2>&1 || true
   fi
 
   # The board: hooks that keep ~/.local/share/board current from every session

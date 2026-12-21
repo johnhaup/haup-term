@@ -41,6 +41,38 @@ export HOME="$tmp/clean"
 bin/agent-rules install
 cmp agents/AGENTS.md "$HOME/.claude/CLAUDE.md"
 test ! -e "$HOME/.claude/rules/haup-global.md"
+# Real directories stay with the provider or repo that owns them.
+for source in "$HOME/Projects/brain/skills/example" "$HOME/.claude/skills/gh-stack" "$HOME/.claude/skills/other"; do
+  mkdir -p "$source"
+  echo local > "$source/SKILL.md"
+done
+bin/agent-rules install
+bin/agent-rules install
+for provider in .agents .claude; do
+  cmp agents/skills/plan-harness/REFERENCE.md "$HOME/$provider/skills/plan-harness/REFERENCE.md"
+  test "$(readlink "$HOME/$provider/skills/done-check")" = "$root/agents/skills/done-check"
+  cmp "$HOME/Projects/brain/skills/example/SKILL.md" "$HOME/$provider/skills/example/SKILL.md"
+done
+test ! -e "$HOME/.agents/skills/other"
+cmp "$HOME/.claude/skills/gh-stack/SKILL.md" "$HOME/.agents/skills/gh-stack/SKILL.md"
+mkdir agents/skills/new-task
+echo 'new task' > agents/skills/new-task/SKILL.md
+bin/agent-rules install
+bin/agent-rules skills > "$tmp/list"
+grep -Fq "$root/agents/skills/new-task/SKILL.md" "$tmp/list"
+echo 'updated task' > agents/skills/new-task/SKILL.md
+grep -q updated "$HOME/.agents/skills/new-task/SKILL.md"
+rm agents/skills/new-task/SKILL.md
+bin/agent-rules install
+test ! -L "$HOME/.agents/skills/new-task"
+test ! -L "$HOME/.claude/skills/new-task"
+rmdir agents/skills/new-task
+rm "$HOME/.agents/skills/done-check"
+mkdir "$HOME/.agents/skills/done-check"
+echo personal > "$HOME/.agents/skills/done-check/SKILL.md"
+if bin/agent-rules install 2>/dev/null; then exit 1; fi
+test "$(cat "$HOME/.agents/skills/done-check/SKILL.md")" = personal
+rm -r "$HOME/.agents/skills/done-check"
 echo "agent-rules checks passed"
 # An update from main reaches existing links. A dirty checkout remains untouched.
 git init -q -b main

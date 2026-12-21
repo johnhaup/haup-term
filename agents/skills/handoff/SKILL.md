@@ -28,13 +28,13 @@ The reader is an agent with no memory of this session, the same tools, and the s
    - **Where things are.** Absolute paths for repos and worktrees, the branch, PR and ticket links, and the harness or spec paths.
    - **Done and verified.** What is finished, and how it was verified (tests, typecheck, device run). Mark anything unverified as unverified.
    - **Next step.** The single next action, specific enough to start without asking.
-   - **Model.** Pick the model and effort the next session starts on from what the **Next** step needs, not from what this session runs on, and give the reason in a few words. Aliases (`opus`, `sonnet`, `haiku`, `opusplan`) or full model IDs both work. Never `max`.
+   - **Model.** Keep the current provider unless the user requests another one. For Codex, use its configured defaults unless the user names a model. For Claude, choose the model and effort for the next step and explain briefly. Never use `max`.
      - `opus` at `xhigh`: an investigation with no known cause, cross-repo work, architecture, or a fix that has failed twice.
      - `opusplan` at `high`: work that needs a plan before it is built.
      - `sonnet` at `high`: implementation against a clear plan or spec.
      - `sonnet` at `medium` or `haiku` at `low`: mechanical follow-ups (lookups, renames, ticket edits).
    - **Open items.** Remaining work and questions waiting on the user, in order.
-   - **Rules learned this session.** Corrections and preferences the user gave that are not already in CLAUDE.md or memory, for example "mute the mic in automated streams" or "ask before pushing".
+   - **Rules learned this session.** Corrections and preferences the user gave that are not already in AGENTS.md, CLAUDE.md or memory, for example "mute the mic in automated streams" or "ask before pushing".
    - **Traps.** Things that cost time and will again, for example "Maestro CLI can't drive a real iPhone, use `--phone`" or "revert `types.ts` after codegen".
 
    Drop:
@@ -42,11 +42,11 @@ The reader is an agent with no memory of this session, the same tools, and the s
    - Tool output.
    - File contents. Point to the file instead.
    - Settled decisions the reader won't revisit.
-   - Anything already in CLAUDE.md or memory. Link to it instead of repeating it.
+   - Anything already in AGENTS.md, CLAUDE.md or memory. Link to it instead of repeating it.
 
 3. **Write the prompt** in the shape below. Use plain sentences and short bullets. Write it in the second person, addressed to the agent.
-4. **Hand it over.** Print the prompt in one fenced block so it can be copied. Also write it to `~/.claude/handoffs/<yyyy-mm-dd>-<slug>.md` and give that path. If the user asks, copy it to the clipboard (`pbcopy < <file>` on macOS).
-5. **Launch it,** unless `--no-launch` was passed. Run `claude-continue --model <model> --effort <effort> <handoff file> <primary working directory>`, where the directory is the repo or worktree named first under **Where**. It opens a WezTerm tab there, names the tab after the file, and starts `claude` with the handoff as its first prompt. If `wezterm` or `claude-continue` is missing, or `$WEZTERM_PANE` is unset, skip this step and say so.
+4. **Hand it over.** Print the prompt in one fenced block so it can be copied. Create the parent directory if needed and write it to `~/.agents/handoffs/<yyyy-mm-dd>-<slug>.md` and give that path. If the user asks, copy it to the clipboard (`pbcopy < <file>` on macOS).
+5. **Launch it** only in an interactive WezTerm session. Always skip launch for `--no-launch`. Run `~/Projects/haup-term/bin/agent-continue codex <handoff file> <primary working directory>` or `~/Projects/haup-term/bin/agent-continue claude --model <model> --effort <effort> <handoff file> <primary working directory>`. The directory is the first checkout under **Where**. If the launcher, requested client or WezTerm pane is unavailable, give the file path and skip launch. Do not switch providers to work around a missing client.
 6. If an item on the board changed, run `board set` with the open items, so the board and the handoff agree.
 
 ## Shape

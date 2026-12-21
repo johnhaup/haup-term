@@ -1,0 +1,45 @@
+#!/bin/bash
+set -euo pipefail
+
+usage() {
+  echo "Usage: agent-continue codex|claude [--model <model>] [--effort <Claude effort>] <handoff.md> [project-dir]" >&2
+  exit 1
+}
+
+if [[ ${0##*/} == claude-continue ]]; then
+  provider=claude
+else
+  case ${1:-} in
+    claude|codex) provider=$1; shift ;;
+    *) usage ;;
+  esac
+fi
+
+FLAGS=()
+while [[ "${1:-}" == --model || "${1:-}" == --effort ]]; do
+  [[ $# -ge 2 ]] || usage
+  [[ "$provider" == claude || "$1" == --model ]] || usage
+  FLAGS+=("$1" "$2")
+  shift 2
+done
+
+[[ $# -ge 1 && $# -le 2 && -s "$1" ]] || usage
+PATH="$PATH:/Applications/WezTerm.app/Contents/MacOS"
+command -v wezterm >/dev/null || { echo "wezterm is not on PATH" >&2; exit 1; }
+command -v "$provider" >/dev/null || { echo "$provider is not on PATH" >&2; exit 1; }
+
+HANDOFF="$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"
+PROJECT="$(cd "${2:-.}" && pwd)"
+TITLE="$(basename "$HANDOFF" .md)"
+
+# Keep the handoff out of WezTerm's arguments. Clear inherited session identity.
+PANE_ID="$(wezterm cli spawn --cwd "$PROJECT" -- zsh -lic '
+  unset -m "CLAUDE*"
+  unset CODEX_THREAD_ID
+  provider=$1; handoff=$2; shift 2
+  "$provider" "$@" -- "$(cat "$handoff")"
+  exec zsh -l
+' agent-continue "$provider" "$HANDOFF" ${FLAGS[@]+"${FLAGS[@]}"})"
+wezterm cli set-tab-title --pane-id "$PANE_ID" "$TITLE"
+wezterm cli activate-pane --pane-id "$PANE_ID"
+echo "Started $provider in a new tab (pane $PANE_ID) in $PROJECT with $HANDOFF"

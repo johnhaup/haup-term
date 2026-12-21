@@ -7,6 +7,8 @@ description: Run the project's own type check, lint and tests and report the res
 
 Find the checks this project actually uses, run them, and report what happened. Never call work done while one fails.
 
+Stay within the current job's permissions. A read-only plan lists the required checks. In a runner job, use only its assigned device workflow for checks that need a simulator.
+
 ## 1. Find the commands
 
 Look in this order and use the first that exists:

@@ -1,6 +1,6 @@
 ---
 name: plan-harness
-description: Turn a ticket into a harness - a directory of plan, per-task specs and context that a fresh Claude session can execute without asking questions. Fetches the ticket, researches the codebase, asks the user about anything ambiguous, writes the harness, then has a fresh agent grade it against the code until no blocking findings remain. Use when the user says "/plan-harness <ticket>", "plan a harness for <ticket>" or "scaffold a harness for <ticket>".
+description: Turn a ticket into a plan, task specs and context for a fresh agent. Use when asked to plan or scaffold a task harness or run plan-harness. Review the harness against the code before handing it over.
 ---
 
 # plan-harness
@@ -11,9 +11,11 @@ description: Turn a ticket into a harness - a directory of plan, per-task specs 
 /plan-harness                           # then paste the ticket text
 ```
 
-A harness is written for a reader with no memory of this session: a fresh Claude session that acts as orchestrator, starts one worker agent per task, and checks their work. Everything it needs is in the harness or the repo.
+A harness is written for a reader with no memory of this session: a fresh agent session that acts as orchestrator, starts one worker agent per task, and checks their work. Everything it needs is in the harness or the repo.
 
 Nothing here is specific to one repo. Phase 1 finds the repo's own rules, commands and conventions, and the harness states them literally.
+
+Use only tools and delegation authorized for this session. When delegation is unavailable, do the research directly, make a separate review pass and disclose that the grade was not independent. Keep the same provider unless the user specifies another one.
 
 ## Phase 0 — Fetch the ticket
 
@@ -21,13 +23,13 @@ Fetch with whatever this repo's tickets live in: the Jira or Linear MCP tools, o
 
 Get the summary, description and acceptance criteria, every sub-issue (fetch each one in full), and any linked document. Do not go on with a partial ticket.
 
-Then look for a harness this ticket already has: `ai/harnesses/<TICKET>-*` in the repo's Claude project directory (see Phase 3). Another session or worktree may have written it. If one exists, show the user its path and the task statuses in its `plan.md`, and ask: resume it (skip to Phase 4, or straight to the hand over), replace it, or stop. Never overwrite one without asking.
+Then look for a harness this ticket already has: `ai/harnesses/<TICKET>-*` in the repo's shared project directory (see Phase 3). Another session or worktree may have written it. If one exists, show the user its path and the task statuses in its `plan.md`, and ask: resume it (skip to Phase 4, or straight to the hand over), replace it, or stop. Never overwrite one without asking.
 
 ## Phase 1 — Research
 
-Start Explore agents in parallel, before asking the user anything:
+Research these areas first. Use parallel agents only when authorized.
 
-- **Repo profile.** Read `ai/harness-profile.md` in the repo's Claude project directory (see Phase 3) first. If it exists, use it and skip this pass, re-checking only an entry that turns out to be wrong (a path that is gone, a command that fails). If it does not, build it. From `CLAUDE.md`, `AGENTS.md`, any rules file they point to, rules files kept beside the harnesses (`ai/*.md` in the Claude project directory, see Phase 3), CI config and the lockfile: the rules files a worker must read, the exact lint, type check, test and format commands, and the branch naming convention (check `git log` and recent branches when the docs do not say).
+- **Repo profile.** Read `ai/harness-profile.md` in the repo's shared project directory (see Phase 3) first. If it exists, use it and skip this pass, re-checking only an entry that turns out to be wrong (a path that is gone, a command that fails). If it does not, build it. From `CLAUDE.md`, `AGENTS.md`, any rules file they point to, rules files kept beside the harnesses (`ai/*.md` in the shared project directory, see Phase 3), CI config and the lockfile: the rules files a worker must read, the exact lint, type check, test and format commands, and the branch naming convention (check `git log` and recent branches when the docs do not say).
 - **Path check.** Every file, component, hook, store or endpoint the ticket names: does it exist where the ticket says, and does it look like the ticket claims?
 - **Closest existing pattern.** The nearest existing implementation of what the ticket asks for, so specs point at it instead of inventing one.
 - **API shape**, when the ticket touches an API. Read the real resolver, route or schema. If it lives in another repo, find that repo from `CLAUDE.md` or ask.
@@ -51,13 +53,13 @@ The user can end the grill at any time. Write nothing until the answers are in.
 
 ## Phase 3 — Write the harness
 
-**Where.** Outside the repo, in its Claude project directory:
+**Where.** Outside the repo, in its shared project directory:
 
 ```
-~/.claude/projects/<repo path with every character that is not a letter or digit replaced by ->/ai/harnesses/<TICKET>-<slug>/
+~/.agents/projects/<repo path with every character that is not a letter or digit replaced by ->/ai/harnesses/<TICKET>-<slug>/
 ```
 
-The repo path is the main checkout, the first path `git worktree list` prints, even when this session runs in a worktree. Every worktree of a repo then shares one profile and one set of harnesses. Outside a git repo it is the directory this session runs in. Confirm the folder by listing `~/.claude/projects/` instead of trusting the name you built; create it if no session has run in the main checkout yet.
+The repo path is the main checkout, the first path `git worktree list` prints, even when this session runs in a worktree. Every worktree of a repo then shares one profile and one set of harnesses. Outside a git repo it is the directory this session runs in. If this repository already has a profile or harnesses under `~/.claude/projects/<same name>/ai/`, keep using that directory for both providers. Never fork existing state.
 
 **Paths.** Harness files name each other by absolute path. Repo files are named relative to the repo root, never by absolute path, so the harness runs in whichever checkout the orchestrator is started in, not only the one it was planned in.
 
@@ -78,12 +80,12 @@ Context types: `api-reference-`, `existing-patterns-`, `architecture-`, `old-imp
 ```markdown
 | ID  | Task | Spec | Depends on | Model | Status |
 | --- | ---- | ---- | ---------- | ----- | ------ |
-| T1  | ...  | specs/<slug>.md | - | sonnet | pending |
+| T1  | ...  | specs/<slug>.md | - | default | pending |
 ```
 
 Status is `pending`, `in_progress`, `done` or `blocked`. Above the table: phases if any, which tasks can run in parallel, and where the orchestrator stops to run the checks. In a simple harness there is no `specs/` folder: each task's spec is a section of `plan.md` and the Spec column names the section.
 
-**Model per task.** Planning ends here, so workers do not need the planning model.
+**Model per task.** Use the target provider's configured default or a model the user requested. Only apply the following aliases for Claude.
 
 - `sonnet` is the default: the spec names the files, the change and the tests, and the worker follows it.
 - `opus` only when the worker must still make a judgment the spec cannot settle: a design with no existing pattern, native or concurrency debugging, a migration whose call sites cannot be listed up front. Write the reason under the table. If the reason is "the spec is vague", fix the spec.
@@ -107,10 +109,12 @@ Stop when a round returns no 🔴 and no 🟠, or after round 3. A round that pr
 
 ## Hand over
 
-Print the harness path and the command that starts the orchestrator:
+Print the harness path and the command for the selected provider.
 
 ```
-claude-continue --model sonnet <harness>/init.md <checkout path>
+~/Projects/haup-term/bin/agent-continue codex <harness>/init.md <checkout path>
+# For Claude
+~/Projects/haup-term/bin/agent-continue claude --model sonnet <harness>/init.md <checkout path>
 ```
 
-The checkout path is where the work happens: by default the directory this session runs in, which is the worktree when there is one, not the main checkout. Any other checkout of the repo works too. Do not run it. The user reads the harness first. Without `claude-continue`, tell them to open a session in the repo and paste `init.md`.
+The checkout path is where the work happens: by default the directory this session runs in, which is the worktree when there is one, not the main checkout. Any other checkout of the repo works too. Do not run it. The user reads the harness first. Without `agent-continue`, tell them to open a session in the repo and paste `init.md`.
