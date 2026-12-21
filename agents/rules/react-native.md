@@ -5,7 +5,7 @@ paths:
 
 # React Native / Expo standards
 
-A project-level CLAUDE.md overrides these.
+Explicit project instructions in AGENTS.md or CLAUDE.md override these defaults.
 
 ## Naming & Exports
 

@@ -510,13 +510,10 @@ fi
 # WezTerm (same path on macOS and Linux, incl. flatpak)
 link_config "$CONFIG_DIR/wezterm.lua" "$HOME/.config/wezterm/wezterm.lua"
 
-# Claude Code — global rules plus the haup plugin from this repo's marketplace
-if command -v claude &>/dev/null; then
-  link_config "$CONFIG_DIR/claude/CLAUDE.md" "$HOME/.claude/CLAUDE.md"
-  for rule in "$SCRIPT_DIR/plugins/haup/rules/"*.md; do
-    link_config "$rule" "$HOME/.claude/rules/$(basename "$rule")"
-  done
+# Shared instructions work even on machines with just one provider.
+"$SCRIPT_DIR/bin/agent-rules" install
 
+if command -v claude &>/dev/null; then
   if claude plugin marketplace list 2>/dev/null | grep -q "haup-term"; then
     claude plugin marketplace update haup-term >/dev/null 2>&1 || warn "  Could not update the haup-term marketplace"
   else

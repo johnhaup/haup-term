@@ -81,9 +81,20 @@ term-refresh         # installs tools and configures your shell
 - **Trying fonts:** `Cmd+Shift+F` (`Ctrl+Shift+Alt+F` on Linux) lists popular coding fonts and applies one to the current window without saving it. Fonts missing on a machine fall back to JetBrains Mono, which WezTerm includes.
 - **Tab colors:** each new tab takes the next Dracula accent (purple, pink, cyan, green, orange, yellow, red, then around again) and keeps it while it's open, so neighboring tabs differ even in the same repo. The active tab is filled with that color; inactive tabs show it as text.
 
+## Shared agent instructions
+
+Edit the files in [agents](agents) and push to main. [AGENTS.md](agents/AGENTS.md) holds global guidance, [rules](agents/rules) holds coding standards and [interactive](agents/interactive) holds the board and session conventions. Project commands and exceptions stay in the app repo. Product decisions stay in the brain.
+
+- `bin/agent-rules print` emits the complete instructions for any interactive client.
+- `bin/agent-rules runner` emits the global and coding instructions for an unattended job. Prepend stdout to the job prompt, keep the job's permission limits and read the app's own instructions.
+- `bin/agent-rules install` links the files into Codex and Claude. It keeps local Claude instructions, including the Linux services file, and refuses to overwrite unrelated rules.
+- `bin/agent-rules sync` fast-forwards a clean main checkout from origin and refreshes the links. The Air can use `term-refresh` for the full terminal setup.
+
+Codex reads `~/.codex/AGENTS.md` at session start. Claude reads its global file and links in `~/.claude/rules`. These paths point at the shared files. Provider-specific hooks and tools remain separate.
+
 ## Claude Code
 
-`term-refresh` links `config/claude/CLAUDE.md` to `~/.claude/CLAUDE.md`, links each file in `plugins/haup/rules/` into `~/.claude/rules/`, and installs the `haup` plugin from this repo's marketplace. Skills are read straight from this folder, so edits apply on the next session.
+`term-refresh` also installs the `haup` plugin from this repo's marketplace.
 
 | Skill | What it does |
 |---|---|

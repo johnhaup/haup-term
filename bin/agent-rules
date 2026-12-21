@@ -1,0 +1,72 @@
+#!/bin/bash
+# No package manager or provider login required.
+set -euo pipefail
+export LC_ALL=C
+root=$(cd "$(dirname "$0")/.." && pwd -P)
+base=$root/agents
+rules=$HOME/.claude/rules
+
+# Only replace symlinks that point back to this checkout.
+managed() {
+  [[ -L "$1" ]] || return 1
+  case "$(readlink "$1")" in
+    "$base"/*|"$root/config/claude/CLAUDE.md"|"$root/plugins/haup/rules/"*) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+link_rule() {
+  local src=$1 dst=$2
+  [[ -s "$src" ]] || { echo "Missing rule: $src" >&2; return 1; }
+  if managed "$dst"; then
+    [[ "$(readlink "$dst")" != "$src" ]] || return 0
+  elif [[ -e "$dst" || -L "$dst" ]]; then
+    echo "Keeping local instructions at $dst. Check this link manually." >&2
+    return 1
+  fi
+  ln -sfn "$src" "$dst"
+}
+
+install_links() {
+  local f global=$HOME/.claude/CLAUDE.md
+  mkdir -p "$rules" "$HOME/.codex"
+  link_rule "$base/AGENTS.md" "$HOME/.codex/AGENTS.md"
+  # Linux has separate local service instructions. Claude reads both files.
+  if managed "$global" || [[ ! -e "$global" && ! -L "$global" ]]; then
+    link_rule "$base/AGENTS.md" "$global"
+    if managed "$rules/haup-global.md"; then rm "$rules/haup-global.md"; fi
+  else
+    link_rule "$base/AGENTS.md" "$rules/haup-global.md"
+  fi
+  for f in "$base"/{rules,interactive}/*.md; do
+    link_rule "$f" "$rules/${f##*/}"
+  done
+  for f in "$rules"/*.md; do
+    if managed "$f" && [[ ! -e "$f" ]]; then rm "$f"; fi
+  done
+}
+
+case "${1:-print}" in
+  install) install_links ;;
+  sync)
+    cd "$root"
+    if [[ "$(git branch --show-current)" != main || -n "$(git status --porcelain)" ]]; then
+      echo "Leaving a modified checkout or non-main branch alone: $root" >&2
+      exit 1
+    fi
+    export GIT_TERMINAL_PROMPT=0
+    git fetch -q origin main
+    git merge --ff-only --quiet FETCH_HEAD
+    exec "$root/bin/agent-rules" install
+    ;;
+  print|runner)
+    files=("$base"/AGENTS.md "$base"/rules/*.md)
+    if [[ ${1:-print} == print ]]; then files+=("$base"/interactive/*.md); fi
+    for file in "${files[@]}"; do
+      [[ -s "$file" ]] || { echo "Missing rule: $file" >&2; exit 1; }
+      cat "$file"
+      printf '\n\n'
+    done
+    ;;
+  *) echo 'Usage: agent-rules [print|runner|install|sync]' >&2; exit 2 ;;
+esac
