@@ -330,32 +330,44 @@ echo ""
 # WezTerm
 # ============================================================
 
+# Nightly builds: the last stable release is from February 2024. This replaces a stable install once;
+# later nightlies are installed by hand (README), since each one needs a mux server restart.
+WEZTERM_REPLACED="Replaced WezTerm with the nightly. When ready, quit it and run: pkill wezterm-mux-server (ends every session)"
+
 info "Installing WezTerm..."
 if [[ "$OS" == "Darwin" ]]; then
-  if [[ -d "/Applications/WezTerm.app" ]] || check wezterm; then
-    ok "  ✓ WezTerm already installed"
+  if brew list --cask wezterm@nightly &>/dev/null; then
+    ok "  ✓ WezTerm nightly already installed"
   else
-    brew install --cask wezterm
+    [[ -d "/Applications/WezTerm.app" ]] && HAD_WEZTERM=1 || HAD_WEZTERM=
+    if brew list --cask wezterm &>/dev/null; then brew uninstall --cask wezterm; fi
+    brew install --cask wezterm@nightly --force   # --force replaces a hand-installed app
+    if [[ -n "$HAD_WEZTERM" ]]; then warn "  $WEZTERM_REPLACED"; fi
   fi
 elif command -v flatpak &>/dev/null && flatpak info org.wezfurlong.wezterm &>/dev/null; then
   ok "  ✓ WezTerm already installed (flatpak)"
+elif [[ "$PKG" == "apt" ]]; then
+  if dpkg -s wezterm-nightly &>/dev/null; then
+    ok "  ✓ WezTerm nightly already installed"
+  else
+    check wezterm && HAD_WEZTERM=1 || HAD_WEZTERM=
+    curl -fsSL https://apt.fury.io/wez/gpg.key | sudo gpg --yes --dearmor -o /usr/share/keyrings/wezterm-fury.gpg
+    sudo chmod 644 /usr/share/keyrings/wezterm-fury.gpg
+    echo 'deb [signed-by=/usr/share/keyrings/wezterm-fury.gpg] https://apt.fury.io/wez/ * *' | sudo tee /etc/apt/sources.list.d/wezterm.list >/dev/null
+    sudo apt-get update -qq
+    sudo apt-get install -y wezterm-nightly   # conflicts with the stable package, so apt removes that
+    if [[ -n "$HAD_WEZTERM" ]]; then warn "  $WEZTERM_REPLACED"; fi
+  fi
 elif ! check wezterm; then
-  # Flatpak first: works on every distro (incl. atomic ones) and adds a desktop entry
+  # Flatpak first: works on every other distro (incl. atomic ones) and adds a desktop entry.
+  # Flathub only carries the stable release.
   if command -v flatpak &>/dev/null; then
     flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
     flatpak install --user -y flathub org.wezfurlong.wezterm
   else
     case "$PKG" in
       brew)
-        brew tap wez/wezterm-linuxbrew
-        brew install wezterm
-        ;;
-      apt)
-        curl -fsSL https://apt.fury.io/wez/gpg.key | sudo gpg --yes --dearmor -o /usr/share/keyrings/wezterm-fury.gpg
-        sudo chmod 644 /usr/share/keyrings/wezterm-fury.gpg
-        echo 'deb [signed-by=/usr/share/keyrings/wezterm-fury.gpg] https://apt.fury.io/wez/ * *' | sudo tee /etc/apt/sources.list.d/wezterm.list >/dev/null
-        sudo apt-get update -qq
-        sudo apt-get install -y wezterm
+        brew install --HEAD wezterm/wezterm-linuxbrew/wezterm
         ;;
       dnf)
         sudo dnf copr enable -y wezfurlong/wezterm-nightly

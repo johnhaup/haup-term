@@ -71,6 +71,7 @@ term-refresh         # installs tools and configures your shell
 
 `term-refresh` links `config/wezterm.lua` to `~/.config/wezterm/wezterm.lua`, so every machine gets the same setup after a `git pull`. WezTerm reloads the config on save. Run `term wezterm` for the keys.
 
+- **Version:** nightly builds, because the last stable release is from February 2024. `term-refresh` replaces a stable install with the nightly (Flatpak installs stay on stable). To get a newer nightly, run `brew upgrade --cask wezterm@nightly --greedy-latest` on macOS or `sudo apt update && sudo apt install wezterm-nightly` on Debian/Ubuntu, then restart the mux server as described below.
 - **Theme:** Dracula (Official), a soft blue-black background.
 - **Closing:** `Cmd+W` (pane; `Ctrl+Shift+W` on Linux), `Ctrl+Shift+W` on macOS (tab), closing a window and quitting never ask. The × button on a tab always asks, because tabs live in the background mux server and WezTerm prompts before closing those.
 - **Tabs:** at least 32 columns wide (up to 56). Each tab is labeled with the name you gave it (`Cmd+Shift+R`, or `Ctrl+Shift+R` on Linux; an empty name goes back to automatic), else the folder name followed by the title the running program sets (Claude Code shows its current task, over `ssh` too, keeping its status symbol in front), else the folder name alone.
