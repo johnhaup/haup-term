@@ -5,24 +5,26 @@ description: Walk the user through the Google Cloud console setup that lets an A
 
 # Google sign-in setup for an Android app
 
-This is console work only the user can do. You fill in the values and pace the steps; the `gcp-android-signin` script (haup-term `bin/`) holds the steps themselves.
+The user handles sign-in and verification codes. The `gcp-android-signin` script (haup-term `bin/`) holds the steps themselves.
 
 ## 1. Get the filled-in steps
 
 Run `~/Projects/haup-term/bin/gcp-android-signin <app-dir> --print`. It reads the name, package, debug and upload SHA-1s, support email, home page and privacy policy from the app's `app.json`, `android/`, `credentials.json` and `ship.config.json`.
 
 - If it says it could not find something, ask the user for that value only, then pass it as the option the error names.
-- Keys kept outside the repo: pass `--keys <dir>` (the folder with the app's `credentials.json`) so the upload SHA-1 is read, not asked for. Once the user pastes the Play app signing SHA-1, `--play-sha1 <sha1>` fills in that client.
+- Keys kept outside the repo: pass `--keys <dir>` (the folder with the app's `credentials.json`) so the upload SHA-1 is read, not asked for. Use `--play-sha1` for the current classical certificate, `--play-pqc-sha1` for the post-quantum certificate and `--play-previous-sha1` for each previous classical certificate. See [Google’s registration instructions](https://support.google.com/googleplay/android-developer/answer/9842756?hl=en).
 - An app that never ships (an example or test app) stays in Testing: pass `--testing <test-account-email>`. Ask which Google account they will sign into the emulator.
 - The support email is public. If the user doesn't want their personal address shown, use the app's store contact address (what the script found) and have them sign into the console with that account.
 - Several apps: do one app at a time, all steps, so the project in the top bar never changes mid-step. Do the app the test needs first.
 
 ## 2. Walk through it
 
-Give the user one step at a time, exactly as printed, and wait for "done" before the next. They can also run the script in a terminal themselves; it pages the same steps.
+For authorized work in signed-in consoles, verify the Play package and Cloud project. Inspect the existing Android package and SHA-1 pairs. Create only missing pairs and reopen them to verify. Leave signing keys and existing clients untouched. Never read or save login credentials.
+
+For manual setup, give the user one step at a time, exactly as printed, and wait for "done" before the next. They can also run the script in a terminal themselves; it pages the same steps.
 
 - When they send a screenshot, read what it actually says before answering. A greyed-out **Publish app** means the Branding links are missing.
-- For the Play signing client, ask them to paste the SHA-1 back, and to check the Upload key SHA-1 on the same Play Console page. When the script had no upload keystore, that page is the only place to check the value they entered.
+- Ask for each Play signing SHA-1 with its label. Hybrid signing requires current classical, post-quantum and previous classical certificates. Check the Upload key SHA-1 separately on the same page. When the script had no upload keystore, that page is the only place to check the value they entered.
 - If Google asks for verification or for anything the steps don't cover, stop and look into it instead of guessing.
 
 ## 3. After the console work

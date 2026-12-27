@@ -14,7 +14,9 @@
 # Options (each overrides what was read):
 #   --name <n> --package <p> --email <e> --home <url> --privacy <url>
 #   --debug-sha1 <s> --upload-sha1 <s>
-#   --play-sha1 <s>      the Play app signing key's SHA-1 (Play Console only shows it)
+#   --play-sha1 <s>      current classical Play signing SHA-1
+#   --play-pqc-sha1 <s>  post-quantum signing SHA-1 for hybrid signing
+#   --play-previous-sha1 <s>  previous classical signing SHA-1 (repeat for each)
 #   --keys <dir>         where the app's credentials.json lives when it is not in the app dir
 #   --scope <s>          default drive.appdata (non-sensitive: no Google review)
 #   --testing <email>    stay in Testing with this test user, and skip the Play signing client
@@ -29,7 +31,8 @@ die() { echo "gcp-android-signin: $*" >&2; exit 1; }
 usage() { sed -n '2,/^$/s/^# \{0,1\}//p' "$0"; exit "${1:-0}"; }
 command -v jq >/dev/null || die "needs jq"
 
-DIR=. NAME= PKG= EMAIL= HOME_URL= PRIVACY= DEBUG_SHA1= UPLOAD_SHA1= PLAY_SHA1= KEYS= SCOPE=drive.appdata TEST_USER= PRINT=
+DIR=. NAME= PKG= EMAIL= HOME_URL= PRIVACY= DEBUG_SHA1= UPLOAD_SHA1= PLAY_SHA1= PLAY_PQC_SHA1= KEYS= SCOPE=drive.appdata TEST_USER= PRINT=
+PREVIOUS=()
 [[ -t 1 ]] || PRINT=1
 while [[ $# -gt 0 ]]; do
   case $1 in
@@ -41,7 +44,14 @@ while [[ $# -gt 0 ]]; do
     --privacy) PRIVACY=$2; shift 2 ;;
     --debug-sha1) DEBUG_SHA1=$2; shift 2 ;;
     --upload-sha1) UPLOAD_SHA1=$2; shift 2 ;;
-    --play-sha1) PLAY_SHA1=$2; shift 2 ;;
+    --play-sha1|--play-pqc-sha1|--play-previous-sha1)
+      [[ ${2:-} =~ ^([[:xdigit:]]{2}:){19}[[:xdigit:]]{2}$ ]] || die "$1 needs a colon-separated SHA-1"
+      case $1 in
+        --play-sha1) PLAY_SHA1=$2 ;;
+        --play-pqc-sha1) PLAY_PQC_SHA1=$2 ;;
+        --play-previous-sha1) PREVIOUS+=("$2") ;;
+      esac
+      shift 2 ;;
     --keys) KEYS=$2; shift 2 ;;
     --scope) SCOPE=$2; shift 2 ;;
     --testing) TEST_USER=$2; shift 2 ;;
@@ -190,13 +200,31 @@ elif [[ -z $TEST_USER ]]; then
   client Upload "<Upload key SHA-1>" "No upload keystore found here. Copy it from Play Console → the app → Test and release → App integrity → App signing → **Upload key certificate** → SHA-1."
 fi
 if [[ -z $TEST_USER ]]; then
-  client "Play signing" "${PLAY_SHA1:-<App signing key SHA-1>}" "Play Console → the app → **Test and release → App integrity** → App signing **Settings** → **App signing key**, **Classical key** → copy the **SHA-1** (not SHA-256; ignore the quantum-ready beta key).${UPLOAD_SHA1:+ The Upload key SHA-1 on the same page should read \`$UPLOAD_SHA1\`.}
-**Never click Change key.** Without this client, sign-in fails for everyone who installs from the Play Store."
+  add "## Check Play signing certificates
+
+In Play Console, open this app's Play app signing page. Copy each signing certificate's SHA-1. For quantum-ready hybrid signing, include the current classical key, the post-quantum key and the previous classical key. Register each distinct fingerprint once for \`$PKG\`. Check existing clients by package and SHA-1 before creating one.
+${UPLOAD_SHA1:+The separate Upload key SHA-1 should match \`$UPLOAD_SHA1\`.}
+**Never click Change key.**"
+
+  client "Play signing" "${PLAY_SHA1:-<Current classical SHA-1>}" "Use the current classical app signing certificate."
+  if [[ -n $PLAY_PQC_SHA1 ]]; then
+    client "Play signing PQC" "$PLAY_PQC_SHA1" "Use the post-quantum app signing certificate."
+  fi
+  for ((k=0; k<${#PREVIOUS[@]}; k++)); do
+    label="previous key"
+    if (( k > 0 )); then label="previous key $((k+1))"; fi
+    client "Play signing ($label)" "${PREVIOUS[k]}" "Use this previous classical app signing certificate."
+  done
+  if [[ -z $PLAY_PQC_SHA1 || ${#PREVIOUS[@]} -eq 0 ]]; then
+    add "## Check for additional Play keys
+
+If Play shows a post-quantum or previous signing certificate missing above, use --play-pqc-sha1 and --play-previous-sha1 to print those client steps. Only use certificates shown for this app."
+  fi
 fi
 
-add "## Done
+add "## Verify
 
-$NAME (\`$PKG\`) can sign in with Google and use \`$SCOPE\`. Check **Clients** lists every client above."
+Check each Android client for $NAME (\`$PKG\`) against its certificate. Test sign-in and \`$SCOPE\` access on the installed app."
 
 header="# Google sign-in setup: $NAME ($PKG)"
 if [[ -n $PRINT ]]; then
