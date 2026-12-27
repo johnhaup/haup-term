@@ -9,6 +9,9 @@
 #                                    ~/.claude/settings.json): the three hooks, and a statusLine
 #                                    around the current one that refreshes every 5 seconds.
 #                                    Safe to re-run; term-refresh runs it.
+# With CLAUDE_IDLE_COMPACT_TOKENS set (off otherwise), statusline also types /compact into an idle
+# WezTerm tab in the last 10 minutes before its 1-hour prompt cache expires, when coming back later
+# would reload at least that many tokens. It types only into an empty input box.
 # The hook never fails or prints: a hook problem must not disturb the session.
 
 install() {
@@ -62,12 +65,42 @@ stamp="$dir/$session"
 # Same list and order as dracula.accents in config/wezterm.lua, which colors tab N with accent N mod 7
 ACCENTS=(bd93f9 ff79c6 8be9fd 50fa7b ffb86c f1fa8c ff5555)
 
+wez() {
+  "$(command -v wezterm || echo /Applications/WezTerm.app/Contents/MacOS/wezterm)" cli "$@" 2>/dev/null
+}
+
+# What is typed in this pane's input box, as "[text]". Prints nothing when the box is not on screen
+# (a dialog, a menu, a draft of several lines), so callers must see the brackets before they type.
+# Dim text is a placeholder or a suggestion, not a draft.
+input_box() {
+  wez get-text --pane-id "$WEZTERM_PANE" --escapes | perl -CSD -Mutf8 -0777 -ne '
+    s/\e\[0;2m.*?\e\[0?m//g; s/\e\].*?(?:\e\\|\a)//g; s/\e\[[\d;:]*m|\e\(B|\r//g;
+    my @l = split /\n/; my ($end) = grep { $l[$_] =~ /^─{10}/ } reverse 0 .. $#l;
+    print "[$1]" if $end && $end > 1 && $l[$end - 2] =~ /^─{10}/ && $l[$end - 1] =~ /^❯\s*(.*?)\s*$/'
+}
+
+# Type /compact when this idle session is about to lose a large cache. One try per idle spell.
+compact_before_expiry() {
+  local min="${CLAUDE_IDLE_COMPACT_TOKENS:-}" within="${CLAUDE_IDLE_COMPACT_WITHIN:-600}" tokens expires left
+  [[ "$min" =~ ^[0-9]+$ && -n "$WEZTERM_PANE" ]] || return
+  read -r tokens expires < <(jq -r '.prompt_cache | select(.ttl == "1h")
+    | "\(.recache_tokens_if_cold // 0) \(.expires_at // 0)"' <<<"$input" 2>/dev/null)
+  [[ "$tokens" =~ ^[0-9]+$ && "$expires" =~ ^[0-9]+$ ]] || return
+  left=$((expires - $(date +%s)))
+  ((tokens >= min && left > 0 && left <= within)) || return
+  [[ "$(input_box)" == "[]" ]] || return
+  mkdir "$dir/$session.compact-$expires" 2>/dev/null || return
+  wez send-text --pane-id "$WEZTERM_PANE" --no-paste "/compact"
+  sleep 1
+  # Someone may have started typing in that second: press Enter only on exactly our text
+  [[ -f "$stamp" && "$(input_box)" == "[/compact]" ]] && wez send-text --pane-id "$WEZTERM_PANE" --no-paste $'\r'
+}
+
 # ANSI color of the WezTerm tab this session's pane is in; nothing outside WezTerm
 tab_color() {
   [[ -n "$WEZTERM_PANE" ]] || return
-  local wez tab hex
-  wez=$(command -v wezterm || echo /Applications/WezTerm.app/Contents/MacOS/wezterm)
-  tab=$("$wez" cli list --format json 2>/dev/null |
+  local tab hex
+  tab=$(wez list --format json |
     jq -r --argjson pane "$WEZTERM_PANE" '.[] | select(.pane_id == $pane) | .tab_id' 2>/dev/null)
   [[ "$tab" =~ ^[0-9]+$ ]] || return
   hex=${ACCENTS[tab % ${#ACCENTS[@]}]}
@@ -80,6 +113,7 @@ case "$1" in
     if [[ "$(jq -r '.hook_event_name // empty' <<<"$input" 2>/dev/null)" == "Stop" ]]; then
       mkdir -p "$dir" && touch "$stamp"
       find "$dir" -type f -mtime +30 -delete 2>/dev/null
+      find "$dir" -name '*.compact-*' -type d -mtime +1 -empty -delete 2>/dev/null
     else
       rm -f "$stamp"
     fi
@@ -103,6 +137,7 @@ case "$1" in
       fi
     fi
     if [[ -n "$session" && -f "$stamp" ]]; then
+      compact_before_expiry </dev/null >/dev/null 2>&1 &
       since=$(stat -f %m "$stamp" 2>/dev/null || stat -c %Y "$stamp")
       s=$(($(date +%s) - since))
       if ((s < 60)); then
